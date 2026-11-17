@@ -10,6 +10,7 @@ const publicTeamRoutes = require("./routes/publicTeam.routes");
 const accountRoutes = require("./routes/account.routes");
 const referralRoutes = require("./routes/referral.routes");
 const integrationRoutes = require("./routes/integration.routes");
+const workspaceRoutes = require("./routes/workspace.routes");
 const errorHandler = require("./middleware/errorHandler.middleware");
 
 const app = express();
@@ -113,6 +114,7 @@ app.use("/api/v1/public/team", publicTeamRoutes);
 app.use("/api/v1/account", accountRoutes);
 app.use("/api/v1/referrals", referralRoutes);
 app.use("/api/v1/integrations", integrationRoutes);
+app.use("/api/v1/workspace", workspaceRoutes);
 
 // OpenAPI & API Documentation Endpoints
 const openApiSpec = require("./openapi.json");
