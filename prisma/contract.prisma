@@ -25,6 +25,7 @@ model User {
   team                Team?
   settings            UserSettings?
   emailConnections    EmailConnection[]
+  workspaceDomain     WorkspaceDomain?
 }
 
 model Session {
@@ -176,6 +177,23 @@ model TeamMember {
 
   @@unique([teamId, email])
   @@index([teamId])
+}
+
+model WorkspaceDomain {
+  id                  String    @id @default(uuid())
+  userId              String    @unique
+  domain              String
+  adminEmail          String
+  verifyToken         String
+  dnsVerifiedAt       DateTime?
+  delegationCheckedAt DateTime?
+  lastPushedAt        DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now())
+
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([domain])
 }
 
 model UserSettings {

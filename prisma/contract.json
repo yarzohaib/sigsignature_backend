@@ -47,6 +47,10 @@
     "UserSettings": {
       "model": "UserSettings",
       "namespace": "public"
+    },
+    "WorkspaceDomain": {
+      "model": "WorkspaceDomain",
+      "namespace": "public"
     }
   },
   "domain": {
@@ -1374,6 +1378,22 @@
                   "model": "Team",
                   "namespace": "public"
                 }
+              },
+              "workspaceDomain": {
+                "cardinality": "1:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "userId"
+                  ]
+                },
+                "to": {
+                  "model": "WorkspaceDomain",
+                  "namespace": "public"
+                }
               }
             },
             "storage": {
@@ -1555,6 +1575,134 @@
               },
               "namespaceId": "public",
               "table": "UserSettings"
+            }
+          },
+          "WorkspaceDomain": {
+            "fields": {
+              "adminEmail": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "kind": "scalar"
+                }
+              },
+              "delegationCheckedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "kind": "scalar"
+                }
+              },
+              "dnsVerifiedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "kind": "scalar"
+                }
+              },
+              "domain": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "lastPushedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "kind": "scalar"
+                }
+              },
+              "updatedAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "kind": "scalar"
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "verifyToken": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "user": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "userId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "adminEmail": {
+                  "column": "adminEmail"
+                },
+                "createdAt": {
+                  "column": "createdAt"
+                },
+                "delegationCheckedAt": {
+                  "column": "delegationCheckedAt"
+                },
+                "dnsVerifiedAt": {
+                  "column": "dnsVerifiedAt"
+                },
+                "domain": {
+                  "column": "domain"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "lastPushedAt": {
+                  "column": "lastPushedAt"
+                },
+                "updatedAt": {
+                  "column": "updatedAt"
+                },
+                "userId": {
+                  "column": "userId"
+                },
+                "verifyToken": {
+                  "column": "verifyToken"
+                }
+              },
+              "namespaceId": "public",
+              "table": "WorkspaceDomain"
             }
           }
         }
@@ -2735,6 +2883,109 @@
                 ]
               },
               "uniques": []
+            },
+            "WorkspaceDomain": {
+              "columns": {
+                "adminEmail": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": false
+                },
+                "createdAt": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nativeType": "timestamptz",
+                  "nullable": false
+                },
+                "delegationCheckedAt": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "nativeType": "timestamptz",
+                  "nullable": true
+                },
+                "dnsVerifiedAt": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "nativeType": "timestamptz",
+                  "nullable": true
+                },
+                "domain": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": false
+                },
+                "id": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": false
+                },
+                "lastPushedAt": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "nativeType": "timestamptz",
+                  "nullable": true
+                },
+                "updatedAt": {
+                  "codecId": "pg/timestamptz-temporal@1",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nativeType": "timestamptz",
+                  "nullable": false
+                },
+                "userId": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": false
+                },
+                "verifyToken": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "onDelete": "cascade",
+                  "source": {
+                    "columns": [
+                      "userId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "WorkspaceDomain"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "User"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "domain"
+                  ],
+                  "name": "WorkspaceDomain_domain_idx_bc50540b",
+                  "prefix": "WorkspaceDomain_domain_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": [
+                {
+                  "columns": [
+                    "userId"
+                  ]
+                }
+              ]
             }
           }
         },
@@ -2742,10 +2993,10 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "1224a38fe978d0aeaa3c21c22abf487f2675d5a8b5948122fbf677b1a07cc80f"
+    "storageHash": "97253a9cdf4e796db2a8cfbb159353fc5dec89758c926eb3210f978cc67f271e"
   },
   "execution": {
-    "executionHash": "3188c7108890894789d397171fe93efed34d20b8cea4ed29562d628808f379b0",
+    "executionHash": "c0391cac1218bd1e3931ae1352d434340c3dfd97866361017c39acfcfa6e4cb3",
     "mutations": {
       "defaults": [
         {
@@ -2854,6 +3105,17 @@
           },
           "ref": {
             "entry": "User",
+            "field": "id",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv4",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "WorkspaceDomain",
             "field": "id",
             "namespace": "public"
           }
