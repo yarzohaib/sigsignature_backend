@@ -34,6 +34,7 @@ const envSchema = z.object({
   S3_PUBLIC_BASE_URL: z.string().optional(),
   MAIL_ENABLED: z.string().default("false"),
   MAIL_FROM: z.string().optional(),
+  SUPPORT_EMAIL: z.string().default("support@sigsignature.com"),
   SIGNATURE_LIMIT_PER_USER: z.coerce.number().default(3),
   TEAM_MEMBER_LIMIT_FREE: z.coerce.number().default(3),
   TEAM_INVITE_TTL_DAYS: z.coerce.number().default(14),
