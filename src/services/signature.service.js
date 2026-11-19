@@ -4,6 +4,7 @@ const { NotFoundError, ForbiddenError } = require("../utils/errors");
 const { sanitizeSignature } = require("../utils/plainText");
 const { mirrorProviderAvatar } = require("./upload.service");
 const { isTrustedProviderAvatarUrl } = require("../validators/signature.validator");
+const klaviyoService = require("./klaviyo.service");
 
 /**
  * If the avatar is a Google or GitHub profile photo, copy it into our own storage and
@@ -79,6 +80,21 @@ const signatureService = {
       templateVersion,
       data: hostedData,
     });
+
+    // Track "Signature Created" event in Klaviyo asynchronously
+    if (user && user.email) {
+      klaviyoService
+        .trackSignatureCreated({
+          email: user.email,
+          signatureId: created.id,
+          templateName: created.templateId || name || "Standard",
+          firstName: user.firstName,
+        })
+        .catch((klaviyoErr) => {
+          console.warn("[Signature Service] Failed to track Signature Created in Klaviyo:", klaviyoErr.message || klaviyoErr);
+        });
+    }
+
     return sanitizeSignature(created);
   },
 
@@ -160,11 +176,29 @@ const signatureService = {
     }
 
     const updated = await signatureRepository.update(id, userId, payload);
-    if (!updated || !updated.id) {
-      const refreshed = await signatureRepository.findByIdForUser(id, userId);
-      return sanitizeSignature(refreshed);
-    }
-    return sanitizeSignature(updated);
+    const result = !updated || !updated.id
+      ? await signatureRepository.findByIdForUser(id, userId)
+      : updated;
+
+    // Track "Signature Updated" event in Klaviyo asynchronously
+    userRepository
+      .findFirst({ id: userId })
+      .then((u) => {
+        if (u && u.email) {
+          klaviyoService
+            .trackSignatureUpdated({
+              email: u.email,
+              signatureId: id,
+              firstName: u.firstName,
+            })
+            .catch((err) => {
+              console.warn("[Signature Service] Failed to track Signature Updated in Klaviyo:", err.message || err);
+            });
+        }
+      })
+      .catch(() => {});
+
+    return sanitizeSignature(result);
   },
 
   /**

@@ -22,6 +22,7 @@ const userRepository = require("../repositories/user.repository");
 const emailVerificationRepository = require("../repositories/email-verification.repository");
 const mailService = require("./mail.service");
 const referralService = require("./referral.service");
+const klaviyoService = require("./klaviyo.service");
 const {
   parseDeviceLabel,
   maskIpAddress,
@@ -125,7 +126,7 @@ async function issueUserSession(user, { userAgent, ipAddress, deviceName } = {})
 }
 
 const authService = {
-  async signup({ email, password, firstName, lastName, referralCode }) {
+  async signup({ email, password, firstName, lastName, referralCode, subscribeNewsletter }) {
     const normalizedEmail = email.trim().toLowerCase();
     const existingUser = await userRepository.findFirst({
       email: normalizedEmail,
@@ -194,6 +195,30 @@ const authService = {
         });
     } catch (err) {
       console.error("[Auth Service] Failed to create verification token on signup:", err.message || err);
+    }
+
+    // Send Account Created event to Klaviyo asynchronously
+    klaviyoService
+      .trackAccountCreated({
+        userId: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        signupDate: user.createdAt,
+      })
+      .catch((klaviyoErr) => {
+        console.warn("[Auth Service] Failed to track Account Created in Klaviyo:", klaviyoErr.message || klaviyoErr);
+      });
+
+    // If user consented to "Send me tips and updates", subscribe them to Klaviyo List R9WyB4
+    if (subscribeNewsletter) {
+      klaviyoService
+        .subscribeProfile({
+          email: user.email,
+          firstName: user.firstName,
+        })
+        .catch((subErr) => {
+          console.warn("[Auth Service] Failed to subscribe user to Klaviyo list on signup:", subErr.message || subErr);
+        });
     }
 
     return {
@@ -284,6 +309,23 @@ const authService = {
 
     if (!user.isVerified) {
       throw new ForbiddenError("Please verify your email address before logging in.", "EMAIL_NOT_VERIFIED");
+    }
+
+    // Rate-limited "User Active" tracking (once per 24 hours)
+    const now = new Date();
+    const lastActive = user.lastActiveAt ? new Date(user.lastActiveAt) : null;
+    const isDifferentDay = !lastActive || (now.getTime() - lastActive.getTime() > 24 * 60 * 60 * 1000) || (now.toISOString().slice(0, 10) !== lastActive.toISOString().slice(0, 10));
+
+    if (isDifferentDay) {
+      userRepository.updateLastActive(user.id).catch(() => {});
+      klaviyoService
+        .trackUserActive({
+          email: user.email,
+          firstName: user.firstName,
+        })
+        .catch((err) => {
+          console.warn("[Auth Service] Failed to track User Active in Klaviyo:", err.message || err);
+        });
     }
 
     return issueUserSession(user, context);

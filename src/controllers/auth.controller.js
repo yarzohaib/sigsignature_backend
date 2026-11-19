@@ -5,7 +5,7 @@ const { AppError, BadRequestError } = require("../utils/errors");
 const authController = {
   async signup(req, res, next) {
     try {
-      const { email, password, firstName, lastName, referralCode } = req.body;
+      const { email, password, firstName, lastName, referralCode, subscribeNewsletter } = req.body;
 
       if (!firstName || !firstName.trim()) {
         throw new BadRequestError("First name is required");
@@ -30,6 +30,7 @@ const authController = {
         firstName: firstName.trim(),
         lastName: lastName ? lastName.trim() : null,
         referralCode: referralCode ? referralCode.trim() : null,
+        subscribeNewsletter: Boolean(subscribeNewsletter),
       });
 
       return res.status(201).json({

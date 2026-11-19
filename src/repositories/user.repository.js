@@ -174,6 +174,17 @@ const userRepository = {
     );
     return res.rows[0] || null;
   },
+
+  async updateLastActive(userId) {
+    const res = await pool.query(
+      `UPDATE "User"
+       SET "lastActiveAt" = NOW()
+       WHERE "id" = $1
+       RETURNING "id", "email", "firstName", "lastActiveAt"`,
+      [userId]
+    );
+    return res.rows[0] || null;
+  },
 };
 
 module.exports = userRepository;

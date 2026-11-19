@@ -40,6 +40,10 @@ const envSchema = z.object({
   TEAM_SEND_DAILY_LIMIT: z.coerce.number().default(10),
   TEAM_SEND_MAX_PER_MEMBER: z.coerce.number().default(5),
   TEAM_SEND_COOLDOWN_SECONDS: z.coerce.number().default(60),
+
+  // Klaviyo marketing & event tracking (optional: stays inactive if not set)
+  KLAVIYO_API_KEY: z.string().optional(),
+  KLAVIYO_LIST_ID: z.string().default("R9WyB4"),
 });
 
 function validateEnv() {
