@@ -149,6 +149,50 @@ const accountController = {
   },
 
   /**
+   * POST /api/v1/account/feedback
+   * Submit product feedback rating (1 to 5) and update Klaviyo profile property.
+   */
+  async submitFeedback(req, res, next) {
+    try {
+      const userId = req.user.sub || req.user.id;
+      const { rating, comment } = req.body;
+
+      const numRating = Number(rating);
+      if (isNaN(numRating) || numRating < 1 || numRating > 5) {
+        return res.status(400).json({
+          success: false,
+          message: "Rating must be a number between 1 and 5",
+        });
+      }
+
+      const klaviyoService = require("../services/klaviyo.service");
+      const userRepository = require("../repositories/user.repository");
+      const user = await userRepository.findFirst({ id: userId });
+
+      if (user && user.email) {
+        klaviyoService
+          .setFeedbackRating({
+            email: user.email,
+            rating: numRating,
+          })
+          .catch((err) => {
+            console.warn("[Account Controller] Failed to update feedback_rating in Klaviyo:", err.message || err);
+          });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Thank you for your feedback!",
+        data: {
+          rating: numRating,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /**
    * DELETE /api/v1/account
    * Permanently delete user and all owned resources. Clears cookies and returns 204.
    */

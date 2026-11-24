@@ -5,7 +5,7 @@ const { AppError, BadRequestError } = require("../utils/errors");
 const authController = {
   async signup(req, res, next) {
     try {
-      const { email, password, firstName, lastName, referralCode } = req.body;
+      const { email, password, firstName, lastName, referralCode, subscribeNewsletter } = req.body;
 
       if (!firstName || !firstName.trim()) {
         throw new BadRequestError("First name is required");
@@ -30,6 +30,7 @@ const authController = {
         firstName: firstName.trim(),
         lastName: lastName ? lastName.trim() : null,
         referralCode: referralCode ? referralCode.trim() : null,
+        subscribeNewsletter: Boolean(subscribeNewsletter),
       });
 
       return res.status(201).json({
@@ -227,6 +228,26 @@ const authController = {
         success: true,
         message:
           "If an account exists for this email, a password reset link has been generated",
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async validateResetToken(req, res, next) {
+    try {
+      const token = req.query.token || req.body?.token;
+
+      if (!token) {
+        throw new BadRequestError("Token is required");
+      }
+
+      const result = await authService.validateResetToken(token.trim());
+
+      return res.status(200).json({
+        success: true,
+        valid: result.valid,
+        message: "Reset token is valid",
       });
     } catch (error) {
       next(error);

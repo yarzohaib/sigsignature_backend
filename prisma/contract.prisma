@@ -24,6 +24,8 @@ model User {
   signatures          Signature[]
   team                Team?
   settings            UserSettings?
+  emailConnections    EmailConnection[]
+  workspaceDomain     WorkspaceDomain?
 }
 
 model Session {
@@ -177,6 +179,23 @@ model TeamMember {
   @@index([teamId])
 }
 
+model WorkspaceDomain {
+  id                  String    @id @default(uuid())
+  userId              String    @unique
+  domain              String
+  adminEmail          String
+  verifyToken         String
+  dnsVerifiedAt       DateTime?
+  delegationCheckedAt DateTime?
+  lastPushedAt        DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now())
+
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([domain])
+}
+
 model UserSettings {
   userId               String    @id
   defaultTemplateId    String?
@@ -192,4 +211,28 @@ model UserSettings {
   updatedAt            DateTime  @default(now())
 
   user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmailConnection {
+  id                String    @id @default(uuid())
+  userId            String
+
+  provider          String
+  accountEmail      String
+
+  refreshTokenEnc   String
+  scopes            String?
+  // Provider specific details that are not secret (Zoho: data center and signature id), stored as JSON text
+  metadata          String?
+
+  lastPushedAt      DateTime?
+  lastSignatureId   String?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now())
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider, accountEmail])
+  @@index([userId])
 }

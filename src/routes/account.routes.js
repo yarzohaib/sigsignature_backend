@@ -105,6 +105,17 @@ router.get(
 );
 
 /**
+ * @route   POST /api/v1/account/feedback
+ * @desc    Submit user product feedback rating (1-5) and update Klaviyo profile property
+ * @access  Private
+ */
+router.post(
+  "/feedback",
+  writeRateLimiter,
+  accountController.submitFeedback
+);
+
+/**
  * @route   DELETE /api/v1/account
  * @desc    Permanently delete user and all owned data
  * @access  Private (rate limit: 3 per hour)

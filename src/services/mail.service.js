@@ -16,6 +16,7 @@ const templates = {
   accountDeleted: null,
   referralInvite: null,
   referralRewardUnlocked: null,
+  contactInquiry: null,
 };
 
 function getTemplate(name, filename) {
@@ -63,7 +64,7 @@ function renderTemplate(templateContent, variables = {}, escapeKeys = null) {
  * @param {string} options.html - HTML body
  * @param {string} options.text - Plain text body
  */
-async function sendEmail({ to, subject, html, text }) {
+async function sendEmail({ to, subject, html, text, replyTo }) {
   if (process.env.MAIL_ENABLED !== "true") {
     console.log(`[Mail Service] Email suppressed. Recipient: ${to}, Subject: "${subject}"`);
     return { success: false, suppressed: true };
@@ -72,7 +73,7 @@ async function sendEmail({ to, subject, html, text }) {
   const { data, error } = await resend.emails.send({
     from: process.env.MAIL_FROM,
     to: [to],
-    replyTo: process.env.MAIL_REPLY_TO,
+    replyTo: replyTo || process.env.MAIL_REPLY_TO,
     subject,
     html,
     text,
@@ -368,6 +369,46 @@ async function sendReferralRewardUnlockedEmail({ to, firstName, inviteeName, pro
   });
 }
 
+/**
+ * Sends a contact inquiry message to the support team
+ */
+async function sendContactInquiryEmail({ name, email, about, emailClient, message }) {
+  const supportEmail = process.env.SUPPORT_EMAIL || "support@sigsignature.com";
+  const cleanAbout = about || "General enquiry";
+  const cleanClient = emailClient || "Not specified";
+
+  const rawHtml = getTemplate('contactInquiry', 'contact_inquiry.html');
+  const html = renderTemplate(rawHtml, {
+    name,
+    email,
+    about: cleanAbout,
+    emailClient: cleanClient,
+    message,
+  });
+
+  const text = [
+    `New Contact Us Submission - Sig Signature`,
+    `----------------------------------------`,
+    `From: ${name} <${email}>`,
+    `Topic: ${cleanAbout}`,
+    `Email Client: ${cleanClient}`,
+    ``,
+    `Message:`,
+    message,
+    ``,
+    `----------------------------------------`,
+    `Reply directly to this email to respond to ${name} (${email}).`,
+  ].join("\n");
+
+  return module.exports.sendEmail({
+    to: supportEmail,
+    replyTo: email,
+    subject: `[Contact Inquiry] ${cleanAbout} - ${name}`,
+    html,
+    text,
+  });
+}
+
 module.exports = {
   sendEmail,
   sendPasswordResetEmail,
@@ -378,6 +419,7 @@ module.exports = {
   sendAccountDeletedEmail,
   sendReferralInviteEmail,
   sendReferralRewardUnlockedEmail,
+  sendContactInquiryEmail,
   escapeHtml,
   renderTemplate,
 };

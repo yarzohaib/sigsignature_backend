@@ -22,6 +22,7 @@ const userRepository = require("../repositories/user.repository");
 const emailVerificationRepository = require("../repositories/email-verification.repository");
 const mailService = require("./mail.service");
 const referralService = require("./referral.service");
+const klaviyoService = require("./klaviyo.service");
 const {
   parseDeviceLabel,
   maskIpAddress,
@@ -125,7 +126,7 @@ async function issueUserSession(user, { userAgent, ipAddress, deviceName } = {})
 }
 
 const authService = {
-  async signup({ email, password, firstName, lastName, referralCode }) {
+  async signup({ email, password, firstName, lastName, referralCode, subscribeNewsletter }) {
     const normalizedEmail = email.trim().toLowerCase();
     const existingUser = await userRepository.findFirst({
       email: normalizedEmail,
@@ -144,6 +145,15 @@ const authService = {
       lastName: lastName ? lastName.trim() : null,
       isVerified: false,
     });
+
+    // Auto-generate personal referral code for the new user immediately
+    let personalReferralCode = null;
+    try {
+      personalReferralCode = referralService.generateReferralCode();
+      await userRepository.setReferralCode(user.id, personalReferralCode);
+    } catch (codeErr) {
+      console.warn("[Auth Service] Failed to auto-provision referral code on signup:", codeErr.message || codeErr);
+    }
 
     // Attach referral if a valid referral code was supplied
     if (referralCode) {
@@ -187,6 +197,30 @@ const authService = {
       console.error("[Auth Service] Failed to create verification token on signup:", err.message || err);
     }
 
+    // Send Account Created event to Klaviyo asynchronously
+    klaviyoService
+      .trackAccountCreated({
+        userId: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        signupDate: user.createdAt,
+      })
+      .catch((klaviyoErr) => {
+        console.warn("[Auth Service] Failed to track Account Created in Klaviyo:", klaviyoErr.message || klaviyoErr);
+      });
+
+    // If user consented to "Send me tips and updates", subscribe them to Klaviyo List R9WyB4
+    if (subscribeNewsletter) {
+      klaviyoService
+        .subscribeProfile({
+          email: user.email,
+          firstName: user.firstName,
+        })
+        .catch((subErr) => {
+          console.warn("[Auth Service] Failed to subscribe user to Klaviyo list on signup:", subErr.message || subErr);
+        });
+    }
+
     return {
       id: user.id,
       email: user.email,
@@ -206,6 +240,17 @@ const authService = {
       return null;
     }
 
+    // Auto-backfill referral code if missing for existing user
+    let userReferralCode = user.referralCode;
+    if (!userReferralCode) {
+      try {
+        userReferralCode = referralService.generateReferralCode();
+        await userRepository.setReferralCode(user.id, userReferralCode);
+      } catch (backfillErr) {
+        console.warn("[Auth Service] Failed to auto-backfill referral code in getCurrentUser:", backfillErr.message || backfillErr);
+      }
+    }
+
     const isProTrialActive = Boolean(
       user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
     );
@@ -217,7 +262,7 @@ const authService = {
       lastName: user.lastName,
       companyName: user.companyName ?? null,
       avatarUrl: user.avatarUrl ?? null,
-      referralCode: user.referralCode || null,
+      referralCode: userReferralCode || null,
       proTrialUntil: user.proTrialUntil
         ? typeof user.proTrialUntil.toISOString === "function"
           ? user.proTrialUntil.toISOString()
@@ -264,6 +309,23 @@ const authService = {
 
     if (!user.isVerified) {
       throw new ForbiddenError("Please verify your email address before logging in.", "EMAIL_NOT_VERIFIED");
+    }
+
+    // Rate-limited "User Active" tracking (once per 24 hours)
+    const now = new Date();
+    const lastActive = user.lastActiveAt ? new Date(user.lastActiveAt) : null;
+    const isDifferentDay = !lastActive || (now.getTime() - lastActive.getTime() > 24 * 60 * 60 * 1000) || (now.toISOString().slice(0, 10) !== lastActive.toISOString().slice(0, 10));
+
+    if (isDifferentDay) {
+      userRepository.updateLastActive(user.id).catch(() => {});
+      klaviyoService
+        .trackUserActive({
+          email: user.email,
+          firstName: user.firstName,
+        })
+        .catch((err) => {
+          console.warn("[Auth Service] Failed to track User Active in Klaviyo:", err.message || err);
+        });
     }
 
     return issueUserSession(user, context);
@@ -510,6 +572,29 @@ const authService = {
       });
 
     return { success: true };
+  },
+
+  async validateResetToken(token) {
+    if (!token) {
+      throw new BadRequestError("Invalid or expired reset token");
+    }
+
+    const tokenHash = hashResetToken(token.trim());
+    const resetToken = await passwordResetRepository.findByTokenHash(tokenHash);
+
+    if (!resetToken || resetToken.usedAt || isTokenExpired(resetToken.expiresAt)) {
+      throw new BadRequestError("Invalid or expired reset token");
+    }
+
+    const user = await userRepository.findFirst({
+      id: resetToken.userId,
+    });
+
+    if (!user || !user.isActive) {
+      throw new BadRequestError("Invalid or expired reset token");
+    }
+
+    return { valid: true };
   },
 
   async resetPassword(token, newPassword) {
