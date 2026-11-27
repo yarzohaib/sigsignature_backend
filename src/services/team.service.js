@@ -47,7 +47,10 @@ const teamService = {
 
     const user = await userRepository.findFirst({ id: userId });
     const isPro = Boolean(
-      user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
+      user && (
+        user.isProTrialActive ||
+        (user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now())
+      )
     );
 
     return {
@@ -75,7 +78,10 @@ const teamService = {
 
     const user = await userRepository.findFirst({ id: userId });
     const isPro = Boolean(
-      user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
+      user && (
+        user.isProTrialActive ||
+        (user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now())
+      )
     );
 
     const defaultLimit = Number(process.env.TEAM_MEMBER_LIMIT_FREE || 3);
@@ -166,14 +172,17 @@ const teamService = {
 
     const user = await userRepository.findFirst({ id: userId });
     const isPro = Boolean(
-      user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
+      user && (
+        user.isProTrialActive ||
+        (user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now())
+      )
     );
 
-    if (!isPro && team.memberLimit > 0) {
-      const currentMemberCount = await teamRepository.countMembers(team.id);
-      const teamData = (team.data && typeof team.data === "object") ? team.data : {};
-      const lifetimeCount = Math.max(Number(teamData.lifetimeMemberCount || 0), currentMemberCount);
+    const teamData = (team.data && typeof team.data === "object") ? team.data : {};
+    const currentMemberCount = await teamRepository.countMembers(team.id);
+    const lifetimeCount = Math.max(Number(teamData.lifetimeMemberCount || 0), currentMemberCount);
 
+    if (!isPro && team.memberLimit > 0) {
       if (lifetimeCount >= team.memberLimit) {
         throw new ForbiddenError(
           `You have reached the maximum limit of ${team.memberLimit} team members allowed on your plan. Deleting members does not grant additional creation slots. Please upgrade your plan.`,
