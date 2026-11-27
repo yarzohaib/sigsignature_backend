@@ -42,7 +42,18 @@ const teamService = {
    * Returns null if user does not have a team.
    */
   async getByOwner(userId) {
-    return teamRepository.getWithMembersByOwner(userId);
+    const team = await teamRepository.getWithMembersByOwner(userId);
+    if (!team) return null;
+
+    const user = await userRepository.findFirst({ id: userId });
+    const isPro = Boolean(
+      user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
+    );
+
+    return {
+      ...team,
+      memberLimit: isPro ? 0 : team.memberLimit,
+    };
   },
 
   /**
@@ -62,7 +73,13 @@ const teamService = {
       throw new ConflictError("User already has a team", "TEAM_EXISTS");
     }
 
-    const memberLimit = Number(process.env.TEAM_MEMBER_LIMIT_FREE || 3);
+    const user = await userRepository.findFirst({ id: userId });
+    const isPro = Boolean(
+      user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
+    );
+
+    const defaultLimit = Number(process.env.TEAM_MEMBER_LIMIT_FREE || 3);
+    const memberLimit = isPro ? 0 : defaultLimit;
     const kind = signature.templateId === "design-studio" ? "studio" : "template";
     const teamName = name && name.trim() ? name.trim() : signature.name;
     const snapshotData = JSON.parse(JSON.stringify(signature.data));
@@ -147,15 +164,22 @@ const teamService = {
       throw new NotFoundError("Team not found", "TEAM_NOT_FOUND");
     }
 
-    const currentMemberCount = await teamRepository.countMembers(team.id);
-    const teamData = (team.data && typeof team.data === "object") ? team.data : {};
-    const lifetimeCount = Math.max(Number(teamData.lifetimeMemberCount || 0), currentMemberCount);
+    const user = await userRepository.findFirst({ id: userId });
+    const isPro = Boolean(
+      user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
+    );
 
-    if (lifetimeCount >= team.memberLimit) {
-      throw new ForbiddenError(
-        `You have reached the maximum limit of ${team.memberLimit} team members allowed on your plan. Deleting members does not grant additional creation slots. Please upgrade your plan.`,
-        "TEAM_MEMBER_LIMIT_REACHED"
-      );
+    if (!isPro && team.memberLimit > 0) {
+      const currentMemberCount = await teamRepository.countMembers(team.id);
+      const teamData = (team.data && typeof team.data === "object") ? team.data : {};
+      const lifetimeCount = Math.max(Number(teamData.lifetimeMemberCount || 0), currentMemberCount);
+
+      if (lifetimeCount >= team.memberLimit) {
+        throw new ForbiddenError(
+          `You have reached the maximum limit of ${team.memberLimit} team members allowed on your plan. Deleting members does not grant additional creation slots. Please upgrade your plan.`,
+          "TEAM_MEMBER_LIMIT_REACHED"
+        );
+      }
     }
 
     const email = input.email.trim().toLowerCase();
