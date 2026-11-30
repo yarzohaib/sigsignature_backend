@@ -2,8 +2,16 @@ const { z } = require("zod");
 
 const claimDomainSchema = z
   .object({
-    domain: z.string().trim().min(4).max(253),
-    adminEmail: z.string().trim().email().max(254),
+    domain: z
+      .string({ invalid_type_error: "Enter a valid company domain (for example: company.com)." })
+      .trim()
+      .min(4, "Please enter a valid company domain, such as company.com")
+      .max(253, "Company domain name is too long"),
+    adminEmail: z
+      .string({ invalid_type_error: "Enter your Workspace admin email." })
+      .trim()
+      .email("Enter a valid admin email address, such as admin@company.com")
+      .max(254, "Admin email address is too long"),
   })
   .strict();
 
