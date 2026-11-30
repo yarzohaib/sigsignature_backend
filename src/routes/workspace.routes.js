@@ -10,15 +10,23 @@ const router = express.Router();
 const perUser = (prefix) => (req) => `${prefix}:${req.user?.id || req.user?.sub || req.ip}`;
 
 const claimLimiter = createRateLimiter({
-  windowMs: 60 * 60 * 1000,
-  max: 20,
+  windowMs: 15 * 60 * 1000,
+  max: 30,
   message: "Too many domain changes. Please try again later.",
   code: "WORKSPACE_RATE_LIMITED",
   keyGenerator: perUser("ws:claim"),
 });
 
+const removeLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  message: "Too many workspace removal attempts. Please try again later.",
+  code: "WORKSPACE_RATE_LIMITED",
+  keyGenerator: perUser("ws:remove"),
+});
+
 const verifyLimiter = createRateLimiter({
-  windowMs: 60 * 60 * 1000,
+  windowMs: 15 * 60 * 1000,
   max: 60,
   message: "Too many verification attempts. Please wait a few minutes and try again.",
   code: "WORKSPACE_RATE_LIMITED",
@@ -26,8 +34,8 @@ const verifyLimiter = createRateLimiter({
 });
 
 const pushLimiter = createRateLimiter({
-  windowMs: 60 * 60 * 1000,
-  max: 40,
+  windowMs: 15 * 60 * 1000,
+  max: 60,
   message: "Too many Workspace pushes. Please try again later.",
   code: "WORKSPACE_RATE_LIMITED",
   keyGenerator: perUser("ws:push"),
@@ -40,6 +48,6 @@ router.get("/", workspaceController.status);
 router.post("/domain", claimLimiter, validate(claimDomainSchema), workspaceController.claimDomain);
 router.post("/verify", verifyLimiter, workspaceController.verify);
 router.post("/push", pushLimiter, validate(pushWorkspaceSchema), workspaceController.push);
-router.delete("/", claimLimiter, workspaceController.remove);
+router.delete("/", removeLimiter, workspaceController.remove);
 
 module.exports = router;
