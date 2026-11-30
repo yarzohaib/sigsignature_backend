@@ -61,13 +61,20 @@ const workspaceTeamService = {
     if (!team) {
       throw new ConflictError("Create your team first, then connect Google Workspace.", "WORKSPACE_TEAM_REQUIRED");
     }
-    const normalized = workspaceService.normalizeDomain(domain);
-    if (!normalized) {
-      throw new BadRequestError("Enter your company domain, for example company.com. Free mail domains cannot be used.", "WORKSPACE_BAD_DOMAIN");
+    const domainValidation = workspaceService.validateDomainInput
+      ? workspaceService.validateDomainInput(domain)
+      : { valid: Boolean(workspaceService.normalizeDomain(domain)), domain: workspaceService.normalizeDomain(domain) };
+
+    if (!domainValidation.valid) {
+      throw new BadRequestError(
+        domainValidation.message || "Enter your company domain, for example company.com. Free mail domains cannot be used.",
+        domainValidation.code || "WORKSPACE_BAD_DOMAIN"
+      );
     }
+    const normalized = domainValidation.domain;
     const admin = String(adminEmail || "").trim().toLowerCase();
     if (workspaceService.emailDomain(admin) !== normalized) {
-      throw new BadRequestError("The admin email must be an address on that domain.", "WORKSPACE_ADMIN_DOMAIN_MISMATCH");
+      throw new BadRequestError("Admin email must be an address on the specified company domain.", "WORKSPACE_ADMIN_DOMAIN_MISMATCH");
     }
     const claim = await workspaceDomainRepository.upsertClaim({
       userId,

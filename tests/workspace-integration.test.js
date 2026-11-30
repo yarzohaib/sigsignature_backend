@@ -222,8 +222,18 @@ describe("claiming a domain", () => {
     team = null;
     await assert.rejects(workspaceTeamService.claimDomain({ userId: OWNER, domain: "company.com", adminEmail: "a@company.com" }), (e) => e.code === "WORKSPACE_TEAM_REQUIRED");
     team = { id: "t", ownerId: OWNER, members: [] };
-    await assert.rejects(workspaceTeamService.claimDomain({ userId: OWNER, domain: "gmail.com", adminEmail: "a@gmail.com" }), (e) => e.code === "WORKSPACE_BAD_DOMAIN");
-    await assert.rejects(workspaceTeamService.claimDomain({ userId: OWNER, domain: "company.com", adminEmail: "a@other.com" }), (e) => e.code === "WORKSPACE_ADMIN_DOMAIN_MISMATCH");
+    await assert.rejects(
+      workspaceTeamService.claimDomain({ userId: OWNER, domain: "gmail.com", adminEmail: "a@gmail.com" }),
+      (e) => e.code === "WORKSPACE_FREE_MAIL_DOMAIN" && e.message.includes("Free mail providers such as gmail.com are not supported")
+    );
+    await assert.rejects(
+      workspaceTeamService.claimDomain({ userId: OWNER, domain: "ali@apple.com", adminEmail: "sardar@thenevon.co" }),
+      (e) => e.code === "WORKSPACE_DOMAIN_HAS_AT_SYMBOL" && e.message.includes("without an @ symbol")
+    );
+    await assert.rejects(
+      workspaceTeamService.claimDomain({ userId: OWNER, domain: "company.com", adminEmail: "a@other.com" }),
+      (e) => e.code === "WORKSPACE_ADMIN_DOMAIN_MISMATCH" && e.message.includes("Admin email must be an address on the specified company domain")
+    );
   });
 
   test("returns the TXT record to publish and starts as pending DNS", async () => {

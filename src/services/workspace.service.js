@@ -67,12 +67,52 @@ function getDelegationDetails() {
   return { clientId: account.clientId, scope: DELEGATION_SCOPE };
 }
 
+function validateDomainInput(input) {
+  const raw = String(input || "").trim().replace(/\.$/, "");
+  if (!raw) {
+    return { valid: false, code: "WORKSPACE_DOMAIN_REQUIRED", message: "Enter your company domain." };
+  }
+
+  // If user entered a leading '@' like '@company.com', strip it or if internal '@' like 'ali@apple.com'
+  if (raw.startsWith("@")) {
+    const withoutLeadingAt = raw.slice(1).trim();
+    if (!withoutLeadingAt.includes("@")) {
+      // User typed '@company.com' -> validate as domain without leading @
+      return validateDomainInput(withoutLeadingAt);
+    }
+  }
+
+  if (raw.includes("@")) {
+    return {
+      valid: false,
+      code: "WORKSPACE_DOMAIN_HAS_AT_SYMBOL",
+      message: "Enter your domain name only, without an @ symbol (for example: company.com).",
+    };
+  }
+
+  const domain = raw.toLowerCase();
+  if (domain.length < 4 || domain.length > 253 || !/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) {
+    return {
+      valid: false,
+      code: "WORKSPACE_BAD_DOMAIN",
+      message: "Enter a valid company domain (for example: company.com).",
+    };
+  }
+
+  if (BLOCKED_DOMAINS.has(domain)) {
+    return {
+      valid: false,
+      code: "WORKSPACE_FREE_MAIL_DOMAIN",
+      message: "Free mail providers such as gmail.com are not supported. Enter your company domain.",
+    };
+  }
+
+  return { valid: true, domain };
+}
+
 function normalizeDomain(input) {
-  const domain = String(input || "").trim().toLowerCase().replace(/^@/, "").replace(/\.$/, "");
-  if (domain.length < 4 || domain.length > 253) return null;
-  if (!/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) return null;
-  if (BLOCKED_DOMAINS.has(domain)) return null;
-  return domain;
+  const result = validateDomainInput(input);
+  return result.valid ? result.domain : null;
 }
 
 function emailDomain(email) {
@@ -168,6 +208,7 @@ module.exports = {
   isConfigured,
   resetServiceAccountCache,
   getDelegationDetails,
+  validateDomainInput,
   normalizeDomain,
   emailDomain,
   newVerifyToken,
