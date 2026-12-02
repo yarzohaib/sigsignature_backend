@@ -103,7 +103,36 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: "50kb" }));
+app.use(express.json({ limit: "100kb" }));
+
+// Reject deeply nested JSON payloads (prevents stack/CPU/DB abuse from 250+ level nesting)
+const MAX_JSON_DEPTH = Number(process.env.MAX_JSON_DEPTH || 20);
+function exceedsMaxDepth(value, maxDepth, currentDepth = 0) {
+  if (currentDepth > maxDepth) return true;
+  if (value === null || typeof value !== "object") return false;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (exceedsMaxDepth(value[i], maxDepth, currentDepth + 1)) return true;
+    }
+    return false;
+  }
+  const keys = Object.keys(value);
+  for (let i = 0; i < keys.length; i++) {
+    if (exceedsMaxDepth(value[keys[i]], maxDepth, currentDepth + 1)) return true;
+  }
+  return false;
+}
+
+app.use((req, res, next) => {
+  if (req.body && typeof req.body === "object" && exceedsMaxDepth(req.body, MAX_JSON_DEPTH)) {
+    return res.status(400).json({
+      success: false,
+      message: `JSON payload exceeds maximum allowed nesting depth (${MAX_JSON_DEPTH}).`,
+      code: "JSON_DEPTH_EXCEEDED",
+    });
+  }
+  next();
+});
 app.use(express.urlencoded({ extended: true, limit: "50kb" }));
 app.use(cookieParser());
 

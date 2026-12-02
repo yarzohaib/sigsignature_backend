@@ -15,6 +15,15 @@ function errorHandler(err, req, res, next) {
     });
   }
 
+  // Handle payload too large (413) errors from express.json / body-parser
+  if (err.type === "entity.too.large" || err.status === 413 || err.statusCode === 413) {
+    return res.status(413).json({
+      success: false,
+      message: "Request payload too large.",
+      code: "PAYLOAD_TOO_LARGE",
+    });
+  }
+
   // Handle malformed JSON body errors
   if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
     return res.status(400).json({

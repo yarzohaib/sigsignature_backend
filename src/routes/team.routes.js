@@ -2,7 +2,7 @@ const express = require("express");
 const { teamController } = require("../controllers/team.controller");
 const { authenticate } = require("../middleware/auth.middleware");
 const { validate, validateParams } = require("../middleware/validate.middleware");
-const { createRateLimiter } = require("../middleware/rateLimiter.middleware");
+const { createRateLimiter, tieredApiLimiter } = require("../middleware/rateLimiter.middleware");
 const {
   createTeamSchema,
   updateTeamSchema,
@@ -15,6 +15,7 @@ const router = express.Router();
 
 // All team routes require authentication
 router.use(authenticate);
+router.use(tieredApiLimiter);
 
 // Write rate limiter: 60 write requests per 15 minutes per user
 const writeRateLimiter = createRateLimiter({

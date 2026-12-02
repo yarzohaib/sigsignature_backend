@@ -1,4 +1,5 @@
 const teamService = require("../services/team.service");
+const signatureService = require("../services/signature.service");
 
 /**
  * Computes live member status: returns "expired" if status is "sent" and tokenExpiresAt has elapsed.
@@ -92,11 +93,18 @@ const teamController = {
   async getTeam(req, res, next) {
     try {
       const userId = req.user.id || req.user.sub;
-      const team = await teamService.getByOwner(userId);
+      const [team, isPro] = await Promise.all([
+        teamService.getByOwner(userId),
+        signatureService.isProUser(userId),
+      ]);
 
       return res.status(200).json({
         success: true,
         data: team ? formatTeam(team) : null,
+        meta: {
+          limit: isPro ? null : (team?.memberLimit ?? Number(process.env.TEAM_MEMBER_LIMIT_FREE || 3)),
+          isUnlimited: isPro,
+        },
       });
     } catch (error) {
       next(error);

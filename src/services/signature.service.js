@@ -35,6 +35,13 @@ const signatureService = {
     return signatureRepository.lifetimeCountByUser(userId);
   },
 
+  async isProUser(userId) {
+    const user = await userRepository.findFirst({ id: userId });
+    return Boolean(
+      user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
+    );
+  },
+
   /**
    * Get a single signature by id for the authenticated user.
    * Throws 404 if signature does not exist or belongs to another user.

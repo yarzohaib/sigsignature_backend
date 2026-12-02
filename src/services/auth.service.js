@@ -125,6 +125,31 @@ async function issueUserSession(user, { userAgent, ipAddress, deviceName } = {})
   };
 }
 
+const REFRESH_GRACE_WINDOW_MS = Number(process.env.REFRESH_GRACE_WINDOW_MS || 10_000);
+const recentRefreshMap = new Map();
+
+function getRecentRefresh(refreshTokenHash) {
+  const entry = recentRefreshMap.get(refreshTokenHash);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    recentRefreshMap.delete(refreshTokenHash);
+    return null;
+  }
+  return entry;
+}
+
+function setRecentRefresh(refreshTokenHash, promise) {
+  const expiresAt = Date.now() + REFRESH_GRACE_WINDOW_MS;
+  recentRefreshMap.set(refreshTokenHash, { promise, expiresAt });
+  const timer = setTimeout(() => {
+    const current = recentRefreshMap.get(refreshTokenHash);
+    if (current && current.expiresAt <= Date.now()) {
+      recentRefreshMap.delete(refreshTokenHash);
+    }
+  }, REFRESH_GRACE_WINDOW_MS + 100);
+  if (timer.unref) timer.unref();
+}
+
 const authService = {
   async signup({ email, password, firstName, lastName, referralCode, subscribeNewsletter }) {
     const normalizedEmail = email.trim().toLowerCase();
@@ -454,6 +479,14 @@ const authService = {
     }
 
     const refreshTokenHash = hashRefreshToken(refreshToken);
+
+    // GRACE WINDOW: If this refresh token was just rotated within the last 10s
+    // (e.g. multi-tab concurrent refresh), return the newly issued token pair.
+    const recent = getRecentRefresh(refreshTokenHash);
+    if (recent) {
+      return recent.promise;
+    }
+
     const session = await sessionRepository.findByRefreshTokenHash(refreshTokenHash);
 
     if (!session) {
@@ -464,6 +497,10 @@ const authService = {
     // If this session was ALREADY revoked, an attacker or victim is attempting reuse!
     // Revoke all active sessions for this user immediately (RFC 6819).
     if (session.revokedAt) {
+      const recentAfterLookup = getRecentRefresh(refreshTokenHash);
+      if (recentAfterLookup) {
+        return recentAfterLookup.promise;
+      }
       console.warn(`[Security Alert] Refresh token reuse detected for userId=${session.userId}. Revoking all active sessions.`);
       await sessionRepository.revokeAllByUserId(session.userId);
       throw new UnauthorizedError("Session has been revoked due to security violation");
@@ -476,53 +513,62 @@ const authService = {
     // ATOMIC ROTATION: Revoke active session conditionally (WHERE revokedAt IS NULL)
     const affected = await sessionRepository.revokeIfActive(session.id);
     if (affected !== 1) {
+      const recentAfterRace = getRecentRefresh(refreshTokenHash);
+      if (recentAfterRace) {
+        return recentAfterRace.promise;
+      }
       console.warn(`[Security Alert] Concurrent refresh token reuse detected for userId=${session.userId}. Revoking all sessions.`);
       await sessionRepository.revokeAllByUserId(session.userId);
       throw new UnauthorizedError("Session has been revoked due to concurrent reuse");
     }
 
-    const user = await userRepository.findFirst({
-      id: payload.sub,
-    });
+    const rotationPromise = (async () => {
+      const user = await userRepository.findFirst({
+        id: payload.sub,
+      });
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedError("User is inactive or does not exist");
-    }
+      if (!user || !user.isActive) {
+        throw new UnauthorizedError("User is inactive or does not exist");
+      }
 
-    if (!user.isVerified) {
-      throw new ForbiddenError("Please verify your email address before continuing.", "EMAIL_NOT_VERIFIED");
-    }
+      if (!user.isVerified) {
+        throw new ForbiddenError("Please verify your email address before continuing.", "EMAIL_NOT_VERIFIED");
+      }
 
-    const newRefreshToken = generateRefreshToken(user);
-    const newRefreshTokenHash = hashRefreshToken(newRefreshToken);
+      const newRefreshToken = generateRefreshToken(user);
+      const newRefreshTokenHash = hashRefreshToken(newRefreshToken);
 
-    const newExpiresAt = Temporal.Instant.fromEpochMilliseconds(
-      Date.now() + SESSION_TTL_MS
-    );
+      const newExpiresAt = Temporal.Instant.fromEpochMilliseconds(
+        Date.now() + SESSION_TTL_MS
+      );
 
-    // Preserve/update client metadata on rotation
-    const newSession = await sessionRepository.create({
-      userId: user.id,
-      refreshTokenHash: newRefreshTokenHash,
-      expiresAt: newExpiresAt,
-      userAgent: userAgent || session.userAgent || null,
-      ipAddress: ipAddress || session.ipAddress || null,
-      deviceName: session.deviceName || null,
-    });
+      // Preserve/update client metadata on rotation
+      const newSession = await sessionRepository.create({
+        userId: user.id,
+        refreshTokenHash: newRefreshTokenHash,
+        expiresAt: newExpiresAt,
+        userAgent: userAgent || session.userAgent || null,
+        ipAddress: ipAddress || session.ipAddress || null,
+        deviceName: session.deviceName || null,
+      });
 
-    const newAccessToken = generateAccessToken(user, newSession?.id || null);
+      const newAccessToken = generateAccessToken(user, newSession?.id || null);
 
-    return {
-      accessToken: newAccessToken,
-      refreshToken: newRefreshToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        companyName: user.companyName ?? null,
-      },
-    };
+      return {
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          companyName: user.companyName ?? null,
+        },
+      };
+    })();
+
+    setRecentRefresh(refreshTokenHash, rotationPromise);
+    return rotationPromise;
   },
 
   async forgotPassword(email) {

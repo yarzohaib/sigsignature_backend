@@ -4,6 +4,7 @@ const { authenticate } = require("../middleware/auth.middleware");
 const { validate } = require("../middleware/validate.middleware");
 const {
   createRateLimiter,
+  tieredApiLimiter,
   changePasswordLimiter,
   accountExportLimiter,
   accountDeleteLimiter,
@@ -19,6 +20,7 @@ const router = express.Router();
 
 // All account routes require authentication
 router.use(authenticate);
+router.use(tieredApiLimiter);
 
 // Write rate limiter: 60 write requests per 15 minutes per user
 const writeRateLimiter = createRateLimiter({

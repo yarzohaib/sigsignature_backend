@@ -121,6 +121,10 @@ function getClientIp(req) {
 // ---------------------------------------------------------------------------
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const LOGIN_IP_FLOOD_MAX = 300; // 300 requests in 15 min per IP
+const LOGIN_IP_FAILURES_MAX = parseInt(
+  process.env.LOGIN_IP_FAILURES_MAX || "30",
+  10
+); // 30 failed logins in 15 min per IP across all emails (password-spraying protection)
 const LOGIN_EMAIL_FAILURES_MAX = 50; // 50 failures in 15 min per email across all IPs
 const LOGIN_FAILURES_BEFORE_LOCKOUT = parseInt(
   process.env.LOGIN_RATE_LIMIT_MAX || "20",
@@ -193,6 +197,23 @@ async function loginLimiter(req, res, next) {
 
   const ipEmailKey = `login:ip_email:${ip}:${email}`;
   const emailKey = `login:email:${email}`;
+  const ipFailKey = `login:ip_fail:${ip}`;
+
+  // Layer 0: Global per-IP failed login cap (blocks password-spraying across accounts)
+  const ipFailRecord = await store.get(ipFailKey);
+  if (ipFailRecord && ipFailRecord.count >= LOGIN_IP_FAILURES_MAX) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((ipFailRecord.resetAt - now) / 1000));
+    res.setHeader("Retry-After", retryAfterSeconds);
+    res.setHeader("X-RateLimit-Limit", LOGIN_IP_FAILURES_MAX);
+    res.setHeader("X-RateLimit-Remaining", 0);
+    res.setHeader("X-RateLimit-Reset", Math.ceil(ipFailRecord.resetAt / 1000));
+    return res.status(429).json({
+      success: false,
+      message: formatLoginRateLimitMessage(retryAfterSeconds),
+      retryAfterSeconds,
+      code: "LOGIN_RATE_LIMITED",
+    });
+  }
 
   // Layer 1: Check per-(IP + email) progressive lockout
   const ipEmailRecord = await store.get(ipEmailKey);
@@ -325,8 +346,9 @@ async function loginLimiter(req, res, next) {
           ttlMs
         );
 
-        // Increment per-email failure counter
+        // Increment per-email failure counter and global per-IP failure counter
         await store.increment(emailKey, LOGIN_WINDOW_MS);
+        await store.increment(ipFailKey, LOGIN_WINDOW_MS);
       }
     } catch (err) {
       console.error("[RateLimiter] Error updating store on finish:", err);
@@ -415,11 +437,13 @@ function createRateLimiter({
   message = "Too many requests. Please try again later.",
   keyGenerator = (req) => getClientIp(req),
   code = "RATE_LIMITED",
+  prefix,
 } = {}) {
+  const storePrefix = prefix || String(code || "rl").toLowerCase();
   return async function rateLimiterMiddleware(req, res, next) {
     const key = keyGenerator(req);
     const store = getStore();
-    const record = await store.increment(`rl:${key}`, windowMs);
+    const record = await store.increment(`${storePrefix}:${key}`, windowMs);
     const now = Date.now();
 
     const remaining = Math.max(0, max - record.count);
@@ -531,6 +555,39 @@ const accountDeleteLimiter = createRateLimiter({
   },
 });
 
+// 9. Tiered API Read/Write Limiters (240 reads/min, 60 writes/min per user)
+const apiReadLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 240,
+  prefix: "api_read",
+  message: "Too many read requests. Please slow down and try again shortly.",
+  code: "API_READ_RATE_LIMITED",
+  keyGenerator: (req) => {
+    const userId = req.user?.id || req.user?.sub;
+    return userId ? `user:${userId}` : getClientIp(req);
+  },
+});
+
+const apiWriteLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  prefix: "api_write",
+  message: "Too many write requests. Please slow down and try again shortly.",
+  code: "API_WRITE_RATE_LIMITED",
+  keyGenerator: (req) => {
+    const userId = req.user?.id || req.user?.sub;
+    return userId ? `user:${userId}` : getClientIp(req);
+  },
+});
+
+function tieredApiLimiter(req, res, next) {
+  const method = (req.method || "GET").toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    return apiReadLimiter(req, res, next);
+  }
+  return apiWriteLimiter(req, res, next);
+}
+
 module.exports = {
   // Store & Utilities
   MemoryStore,
@@ -539,6 +596,7 @@ module.exports = {
   getClientIp,
   calculateLockoutSeconds,
   LOGIN_FAILURES_BEFORE_LOCKOUT,
+  LOGIN_IP_FAILURES_MAX,
   formatLoginRateLimitMessage,
 
   // Middleware & Factories
@@ -553,4 +611,7 @@ module.exports = {
   changePasswordLimiter,
   accountExportLimiter,
   accountDeleteLimiter,
+  apiReadLimiter,
+  apiWriteLimiter,
+  tieredApiLimiter,
 };

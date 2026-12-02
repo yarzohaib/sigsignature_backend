@@ -1,6 +1,7 @@
 const express = require("express");
 const signatureController = require("../controllers/signature.controller");
 const { authenticate } = require("../middleware/auth.middleware");
+const { tieredApiLimiter } = require("../middleware/rateLimiter.middleware");
 const { validate, validateParams } = require("../middleware/validate.middleware");
 const {
   createSignatureSchema,
@@ -12,6 +13,7 @@ const router = express.Router();
 
 // All signature routes require authentication
 router.use(authenticate);
+router.use(tieredApiLimiter);
 
 /**
  * @route   GET /api/v1/signatures

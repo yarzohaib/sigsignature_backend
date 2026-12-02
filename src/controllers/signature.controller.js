@@ -31,8 +31,11 @@ const signatureController = {
   async list(req, res, next) {
     try {
       const userId = req.user.id || req.user.sub;
-      const signatures = await signatureService.list(userId);
-      const lifetimeCreated = await signatureService.lifetimeCount(userId);
+      const [signatures, lifetimeCreated, isPro] = await Promise.all([
+        signatureService.list(userId),
+        signatureService.lifetimeCount(userId),
+        signatureService.isProUser(userId),
+      ]);
 
       return res.status(200).json({
         success: true,
@@ -40,7 +43,8 @@ const signatureController = {
         meta: {
           total: signatures.length,
           lifetimeCreated,
-          limit: Number(process.env.SIGNATURE_LIMIT_PER_USER || 3),
+          limit: isPro ? null : Number(process.env.SIGNATURE_LIMIT_PER_USER || 3),
+          isUnlimited: isPro,
         },
       });
     } catch (error) {
