@@ -49,11 +49,13 @@ router.use(authenticate);
 router.get("/gmail", integrationController.gmailStatus);
 router.post("/gmail/connect", connectLimiter, validate(connectGmailSchema), integrationController.gmailConnect);
 router.post("/gmail/push", pushLimiter, validate(pushGmailSchema), integrationController.gmailPush);
+router.delete("/gmail/signature", integrationController.gmailRemoveSignature);
 router.delete("/gmail", integrationController.gmailDisconnect);
 
 router.get("/zoho", integrationController.zohoStatus);
 router.post("/zoho/connect", connectLimiter, validate(connectGmailSchema), integrationController.zohoConnect);
 router.post("/zoho/push", pushLimiter, validate(pushGmailSchema), integrationController.zohoPush);
+router.delete("/zoho/signature", integrationController.zohoRemoveSignature);
 router.delete("/zoho", integrationController.zohoDisconnect);
 
 module.exports = router;

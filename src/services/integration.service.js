@@ -266,6 +266,79 @@ const integrationService = {
     }
   },
 
+  async removeGmailSignature(userId) {
+    ensureConfigured();
+    const connection = await emailConnectionRepository.findWithTokenByUser(userId, PROVIDER_GMAIL);
+    if (!connection) {
+      throw new AppError("Connect your Gmail account first.", 409, "GMAIL_NOT_CONNECTED");
+    }
+
+    let accessToken;
+    try {
+      const refreshToken = tokenCrypto.decrypt(connection.refreshTokenEnc);
+      accessToken = await gmailService.refreshAccessToken(refreshToken);
+    } catch (err) {
+      if (err instanceof gmailService.GmailReconnectRequiredError) {
+        await emailConnectionRepository.deleteById(connection.id);
+      }
+      throw err;
+    }
+
+    try {
+      await gmailService.pushSignature({
+        accessToken,
+        sendAsEmail: connection.accountEmail,
+        html: "",
+      });
+    } catch (err) {
+      if (err instanceof gmailService.GmailReconnectRequiredError) {
+        await emailConnectionRepository.deleteById(connection.id);
+      }
+      throw err;
+    }
+
+    await emailConnectionRepository.markPushed(connection.id, null);
+    return { removed: true, accountEmail: connection.accountEmail };
+  },
+
+  async removeZohoSignature(userId) {
+    if (!zohoService.isConfigured() || !tokenCrypto.isConfigured()) {
+      throw new AppError("Zoho integration is not configured on this server.", 503, "ZOHO_NOT_CONFIGURED");
+    }
+    const connection = await emailConnectionRepository.findWithTokenByUser(userId, PROVIDER_ZOHO);
+    if (!connection) {
+      throw new AppError("Connect your Zoho Mail account first.", 409, "ZOHO_NOT_CONNECTED");
+    }
+
+    let meta = {};
+    try {
+      meta = JSON.parse(connection.metadata || "{}") || {};
+    } catch (_) {
+      meta = {};
+    }
+    const dc = zohoService.isValidDataCenter(meta.dc) ? meta.dc : "com";
+
+    try {
+      const refreshToken = tokenCrypto.decrypt(connection.refreshTokenEnc);
+      const accessToken = await zohoService.refreshAccessToken(dc, refreshToken);
+      await zohoService.upsertSignature({
+        dc,
+        accessToken,
+        accountEmail: connection.accountEmail,
+        html: "",
+        knownSignatureId: meta.signatureId,
+      });
+    } catch (err) {
+      if (err instanceof zohoService.ZohoReconnectRequiredError) {
+        await emailConnectionRepository.deleteById(connection.id);
+      }
+      throw err;
+    }
+
+    await emailConnectionRepository.markPushed(connection.id, null);
+    return { removed: true, accountEmail: connection.accountEmail };
+  },
+
   async pushZohoSignature({ userId, signatureId, html }) {
     if (!zohoService.isConfigured() || !tokenCrypto.isConfigured()) {
       throw new AppError("Zoho integration is not configured on this server.", 503, "ZOHO_NOT_CONFIGURED");

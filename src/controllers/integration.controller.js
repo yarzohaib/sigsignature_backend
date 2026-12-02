@@ -139,6 +139,28 @@ const integrationController = {
     }
   },
 
+  /** DELETE /api/v1/integrations/gmail/signature */
+  async gmailRemoveSignature(req, res, next) {
+    try {
+      const { userId } = getUser(req);
+      const result = await integrationService.removeGmailSignature(userId);
+      return res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  /** DELETE /api/v1/integrations/zoho/signature */
+  async zohoRemoveSignature(req, res, next) {
+    try {
+      const { userId } = getUser(req);
+      const result = await integrationService.removeZohoSignature(userId);
+      return res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   /** DELETE /api/v1/integrations/gmail */
   async gmailDisconnect(req, res, next) {
     try {
