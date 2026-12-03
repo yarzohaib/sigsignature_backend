@@ -20,3 +20,72 @@ model User {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
+
+model BlogPost {
+  id              String    @id @default(uuid())
+  title           String
+  slug            String    @unique
+  description     String    @default("")
+  content         String
+  category        String    @default("General")
+  tags            String[]  @default([])
+  featuredImage   String?
+  thumbnail       String?
+  metaTitle       String?
+  metaDescription String?
+  authorName      String    @default("Sig Signature Team")
+  status          String    @default("draft")
+  scheduledAt     DateTime?
+  publishedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model SignatureTemplate {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  category    String   @default("Minimal")
+  description String   @default("")
+  thumbnail   String?
+  config      Json     @default("{}")
+  isPublished Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PageContent {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  title           String
+  metaTitle       String?
+  metaDescription String?
+  sections        Json     @default("{}")
+  isPublished     Boolean  @default(true)
+  updatedBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  actorEmail String
+  action     String
+  targetType String
+  targetId   String?
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
