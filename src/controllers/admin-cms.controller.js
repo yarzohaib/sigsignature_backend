@@ -1,90 +1,40 @@
 const adminCmsService = require("../services/admin-cms.service");
 
+const handle = (fn, status = 200) => async (req, res, next) => {
+  try {
+    const data = await fn(req);
+    return res.status(status).json({ success: true, data });
+  } catch (e) {
+    next(e);
+  }
+};
+
 const adminCmsController = {
   // Blogs
-  async listBlogs(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.listBlogs(req.query) });
-    } catch (e) { next(e); }
-  },
-  async getBlog(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.getBlog(req.params.id) });
-    } catch (e) { next(e); }
-  },
-  async createBlog(req, res, next) {
-    try {
-      return res.status(201).json({ success: true, data: await adminCmsService.createBlog(req.body, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
-  async updateBlog(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.updateBlog(req.params.id, req.body, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
-  async deleteBlog(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.deleteBlog(req.params.id, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
+  listBlogs: handle((req) => adminCmsService.listBlogs(req.query)),
+  listBlogTags: handle(() => adminCmsService.listBlogTags()),
+  getBlog: handle((req) => adminCmsService.getBlog(req.params.id)),
+  createBlog: handle((req) => adminCmsService.createBlog(req.body, req.adminUser, req.ip), 201),
+  updateBlog: handle((req) => adminCmsService.updateBlog(req.params.id, req.body, req.adminUser, req.ip)),
+  duplicateBlog: handle((req) => adminCmsService.duplicateBlog(req.params.id, req.adminUser, req.ip), 201),
+  deleteBlog: handle((req) => adminCmsService.deleteBlog(req.params.id, req.adminUser, req.ip)),
 
   // Templates
-  async listTemplates(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.listTemplates(req.query) });
-    } catch (e) { next(e); }
-  },
-  async createTemplate(req, res, next) {
-    try {
-      return res.status(201).json({ success: true, data: await adminCmsService.createTemplate(req.body, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
-  async updateTemplate(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.updateTemplate(req.params.id, req.body, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
-  async deleteTemplate(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.deleteTemplate(req.params.id, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
+  listTemplates: handle(() => adminCmsService.listTemplates()),
+  createTemplate: handle((req) => adminCmsService.createTemplate(req.body, req.adminUser, req.ip), 201),
+  updateTemplate: handle((req) => adminCmsService.updateTemplate(req.params.id, req.body, req.adminUser, req.ip)),
+  reorderTemplates: handle((req) => adminCmsService.reorderTemplates(req.body.order, req.adminUser, req.ip)),
+  deleteTemplate: handle((req) => adminCmsService.deleteTemplate(req.params.id, req.adminUser, req.ip)),
 
   // Pages
-  async listPages(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.listPages() });
-    } catch (e) { next(e); }
-  },
-  async upsertPage(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.upsertPage(req.body, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
-  async deletePage(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.deletePage(req.params.id, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
+  listPages: handle((req) => adminCmsService.listPages(req.query)),
+  getPage: handle((req) => adminCmsService.getPage(req.params.id)),
+  createPage: handle((req) => adminCmsService.createPage(req.body, req.adminUser, req.ip), 201),
+  updatePage: handle((req) => adminCmsService.updatePage(req.params.id, req.body, req.adminUser, req.ip)),
+  deletePage: handle((req) => adminCmsService.deletePage(req.params.id, req.adminUser, req.ip)),
 
-  // Audit Logs
-  async listAuditLogs(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.listAuditLogs(req.query) });
-    } catch (e) { next(e); }
-  },
-
-  // System Settings
-  async listSettings(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.listSettings() });
-    } catch (e) { next(e); }
-  },
-  async upsertSetting(req, res, next) {
-    try {
-      return res.status(200).json({ success: true, data: await adminCmsService.upsertSetting(req.params.key, req.body, req.adminUser, req.ip) });
-    } catch (e) { next(e); }
-  },
+  // Audit logs
+  listAuditLogs: handle((req) => adminCmsService.listAuditLogs(req.query)),
 };
 
 module.exports = adminCmsController;

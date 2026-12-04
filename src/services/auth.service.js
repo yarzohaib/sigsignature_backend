@@ -23,6 +23,7 @@ const emailVerificationRepository = require("../repositories/email-verification.
 const mailService = require("./mail.service");
 const referralService = require("./referral.service");
 const klaviyoService = require("./klaviyo.service");
+const adminHooks = require("./admin/hooks");
 const {
   parseDeviceLabel,
   maskIpAddress,
@@ -161,6 +162,8 @@ const authService = {
       throw new ConflictError("User already exists with this email address");
     }
 
+    await adminHooks.assertSignupsOpen();
+
     const hashedPassword = await argon2.hash(password);
 
     const user = await userRepository.create({
@@ -170,6 +173,8 @@ const authService = {
       lastName: lastName ? lastName.trim() : null,
       isVerified: false,
     });
+
+    adminHooks.onUserSignup(user, "email");
 
     // Auto-generate personal referral code for the new user immediately
     let personalReferralCode = null;

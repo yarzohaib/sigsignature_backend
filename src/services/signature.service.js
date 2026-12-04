@@ -5,6 +5,7 @@ const { sanitizeSignature } = require("../utils/plainText");
 const { mirrorProviderAvatar } = require("./upload.service");
 const { isTrustedProviderAvatarUrl } = require("../validators/signature.validator");
 const klaviyoService = require("./klaviyo.service");
+const adminHooks = require("./admin/hooks");
 
 /**
  * If the avatar is a Google or GitHub profile photo, copy it into our own storage and
@@ -67,7 +68,7 @@ const signatureService = {
     );
 
     if (!isPro) {
-      const limit = Number(process.env.SIGNATURE_LIMIT_PER_USER || 3);
+      const limit = await adminHooks.getSignatureLimit();
       const lifetimeCount = await signatureRepository.lifetimeCountByUser(userId);
 
       if (lifetimeCount >= limit) {
@@ -234,7 +235,7 @@ const signatureService = {
     );
 
     if (!isPro) {
-      const limit = Number(process.env.SIGNATURE_LIMIT_PER_USER || 3);
+      const limit = await adminHooks.getSignatureLimit();
       const lifetimeCount = await signatureRepository.lifetimeCountByUser(userId);
 
       if (lifetimeCount >= limit) {

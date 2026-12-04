@@ -12,8 +12,10 @@ const referralRoutes = require("./routes/referral.routes");
 const integrationRoutes = require("./routes/integration.routes");
 const workspaceRoutes = require("./routes/workspace.routes");
 const contactRoutes = require("./routes/contact.routes");
+const notificationRoutes = require("./routes/notification.routes");
 const errorHandler = require("./middleware/errorHandler.middleware");
 const adminRoutes = require("./routes/admin.routes");
+const publicContentRoutes = require("./routes/publicContent.routes");
 
 const app = express();
 
@@ -147,7 +149,9 @@ app.use("/api/v1/referrals", referralRoutes);
 app.use("/api/v1/integrations", integrationRoutes);
 app.use("/api/v1/workspace", workspaceRoutes);
 app.use("/api/v1/contact", contactRoutes);
+app.use("/api/v1/notifications", notificationRoutes);
 app.use("/api/v1/admin", adminRoutes);
+app.use("/api/v1/public/content", publicContentRoutes);
 
 // OpenAPI & API Documentation Endpoints
 const openApiSpec = require("./openapi.json");

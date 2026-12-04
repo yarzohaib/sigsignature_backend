@@ -4,6 +4,7 @@ const teamRepository = require("../repositories/team.repository");
 const signatureRepository = require("../repositories/signature.repository");
 const userRepository = require("../repositories/user.repository");
 const mailService = require("./mail.service");
+const adminHooks = require("./admin/hooks");
 const {
   NotFoundError,
   ForbiddenError,
@@ -84,7 +85,7 @@ const teamService = {
       )
     );
 
-    const defaultLimit = Number(process.env.TEAM_MEMBER_LIMIT_FREE || 3);
+    const defaultLimit = await adminHooks.getFreeTeamMemberLimit();
     const memberLimit = isPro ? 0 : defaultLimit;
     const kind = signature.templateId === "design-studio" ? "studio" : "template";
     const teamName = name && name.trim() ? name.trim() : signature.name;

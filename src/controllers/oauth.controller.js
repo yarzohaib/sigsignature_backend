@@ -132,6 +132,8 @@ const oauthController = {
         errorParam = "email_not_verified";
       } else if (err.message === "account_inactive") {
         errorParam = "account_inactive";
+      } else if (err.code === "SIGNUPS_DISABLED") {
+        errorParam = "signups_disabled";
       } else if (err.message === "oauth_cancelled") {
         errorParam = "oauth_cancelled";
       }
@@ -181,6 +183,8 @@ const oauthController = {
         errorParam = "email_not_verified";
       } else if (err.message === "account_inactive") {
         errorParam = "account_inactive";
+      } else if (err.code === "SIGNUPS_DISABLED") {
+        errorParam = "signups_disabled";
       } else if (err.message === "oauth_cancelled") {
         errorParam = "oauth_cancelled";
       }

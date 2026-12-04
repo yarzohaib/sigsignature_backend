@@ -1,4 +1,5 @@
 const signatureService = require("../services/signature.service");
+const adminHooks = require("../services/admin/hooks");
 
 /**
  * Formats signature record to ensure consistent output format:
@@ -43,7 +44,7 @@ const signatureController = {
         meta: {
           total: signatures.length,
           lifetimeCreated,
-          limit: isPro ? null : Number(process.env.SIGNATURE_LIMIT_PER_USER || 3),
+          limit: isPro ? null : await adminHooks.getSignatureLimit(),
           isUnlimited: isPro,
         },
       });

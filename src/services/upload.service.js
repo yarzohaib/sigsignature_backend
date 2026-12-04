@@ -75,6 +75,38 @@ async function createUploadUrl({ userId, kind, contentType, size }) {
   };
 }
 
+const ADMIN_UPLOAD_KINDS = ["blog", "template", "page"];
+const ADMIN_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Presigned upload for Admin Panel CMS images (blog covers, template thumbnails, page images).
+ * Stored under cms/<kind>/ so they are kept apart from user uploads.
+ */
+async function createAdminUploadUrl({ kind, contentType, size }) {
+  if (!ADMIN_UPLOAD_KINDS.includes(kind)) {
+    throw new BadRequestError("Invalid upload kind. Must be 'blog', 'template' or 'page'");
+  }
+  const ext = ALLOWED_CONTENT_TYPES[contentType];
+  if (!ext) {
+    throw new BadRequestError("Only JPEG, PNG and WebP images are allowed");
+  }
+  if (!Number.isInteger(size) || size < 1 || size > ADMIN_MAX_UPLOAD_BYTES) {
+    throw new BadRequestError("Images must be 5MB or smaller");
+  }
+  const bucket = process.env.S3_BUCKET;
+  if (!bucket) {
+    throw new AppError("S3 storage bucket is not configured on the server", 500, "S3_NOT_CONFIGURED");
+  }
+  const key = `cms/${kind}/${crypto.randomUUID()}.${ext}`;
+  const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: size });
+  const uploadUrl = await getSignedUrl(s3Client, command, { expiresIn: 120 });
+  const publicBaseUrl = (process.env.S3_PUBLIC_BASE_URL || "").replace(/\/$/, "");
+  const publicUrl = publicBaseUrl
+    ? `${publicBaseUrl}/${key}`
+    : `https://${bucket}.s3.${process.env.AWS_REGION || "ap-southeast-2"}.amazonaws.com/${key}`;
+  return { uploadUrl, key, publicUrl };
+}
+
 const MAX_MIRROR_BYTES = 2097152;
 const mirrorCache = new Map();
 const MIRROR_CACHE_LIMIT = 500;
@@ -141,6 +173,7 @@ async function mirrorProviderAvatar({ userId, url }) {
 module.exports = {
   mirrorProviderAvatar,
   createUploadUrl,
+  createAdminUploadUrl,
   ALLOWED_CONTENT_TYPES,
   s3Client,
 };

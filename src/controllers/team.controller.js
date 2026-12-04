@@ -1,5 +1,6 @@
 const teamService = require("../services/team.service");
 const signatureService = require("../services/signature.service");
+const adminHooks = require("../services/admin/hooks");
 
 /**
  * Computes live member status: returns "expired" if status is "sent" and tokenExpiresAt has elapsed.
@@ -102,7 +103,7 @@ const teamController = {
         success: true,
         data: team ? formatTeam(team) : null,
         meta: {
-          limit: isPro ? null : (team?.memberLimit ?? Number(process.env.TEAM_MEMBER_LIMIT_FREE || 3)),
+          limit: isPro ? null : (team?.memberLimit ?? (await adminHooks.getFreeTeamMemberLimit())),
           isUnlimited: isPro,
         },
       });

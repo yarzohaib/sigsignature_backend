@@ -8,6 +8,7 @@ const teamRepository = require("../repositories/team.repository");
 const sessionRepository = require("../repositories/session.repository");
 const mailService = require("./mail.service");
 const { NotFoundError, BadRequestError } = require("../utils/errors");
+const adminHooks = require("./admin/hooks");
 const {
   parseDeviceLabel,
   maskIpAddress,
@@ -400,6 +401,7 @@ const accountService = {
 
     // Log ONLY user ID, never email, password, or tokens
     console.log(`[Account Service] Account permanently deleted for userId=${userId}`);
+    adminHooks.onAccountDeleted(user);
 
     // Send final "Your account was deleted" email after transaction commits (failure ignored)
     mailService

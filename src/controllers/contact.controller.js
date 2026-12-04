@@ -1,4 +1,5 @@
 const mailService = require("../services/mail.service");
+const adminOpsService = require("../services/admin-ops.service");
 
 const contactController = {
   /**
@@ -8,6 +9,9 @@ const contactController = {
   async submitContactForm(req, res, next) {
     try {
       const { name, email, about, emailClient, message } = req.body;
+
+      // Keep a copy in the Admin Panel inbox (never blocks or fails the submission).
+      await adminOpsService.recordContactSubmission({ name, email, about, emailClient, message });
 
       await mailService.sendContactInquiryEmail({
         name,

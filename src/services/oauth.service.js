@@ -5,6 +5,7 @@ const oauthAccountRepository = require("../repositories/oauth-account.repository
 const oauthLoginCodeRepository = require("../repositories/oauth-login-code.repository");
 const authService = require("./auth.service");
 const referralService = require("./referral.service");
+const adminHooks = require("./admin/hooks");
 
 function getBackendUrl(req) {
   // 1. Explicit environment variable
@@ -334,6 +335,7 @@ const oauthService = {
         });
       } else {
         // 3. Create a new user with password NULL, isVerified true and names
+        await adminHooks.assertSignupsOpen();
         user = await userRepository.create({
           email: normalizedEmail,
           password: null,
@@ -343,6 +345,7 @@ const oauthService = {
           isVerified: true,
           isActive: true,
         });
+        adminHooks.onUserSignup(user, provider);
 
         // Auto-generate personal referral code for the new OAuth user immediately
         try {
