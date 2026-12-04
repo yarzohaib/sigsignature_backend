@@ -89,6 +89,19 @@ const SETTINGS_REGISTRY = {
     default: () => ["Minimal", "Corporate", "Creative", "Bold"],
     public: true,
   },
+  // Built-in (code) blog posts that were imported into the CMS. The website stops using the
+  // built-in copy of these slugs, so the Admin Panel fully controls them (edit/unpublish/delete).
+  // Managed by the blog import action, not shown on the settings screen.
+  "blog.importedBuiltinSlugs": {
+    group: "Content",
+    label: "Imported built-in blog posts",
+    description: "Built-in blog posts now managed in the Admin Panel.",
+    type: "list",
+    schema: z.array(z.string().trim().min(1).max(160)).max(1000),
+    default: () => [],
+    public: true,
+    hidden: true,
+  },
   "admin.notifyOnSignup": {
     group: "Notifications",
     label: "Notify admins about new sign-ups",
@@ -142,7 +155,9 @@ async function getSetting(key) {
 
 async function listSettings() {
   const rows = await loadAll();
-  return Object.entries(SETTINGS_REGISTRY).map(([key, def]) => {
+  return Object.entries(SETTINGS_REGISTRY)
+    .filter(([, def]) => !def.hidden)
+    .map(([key, def]) => {
     const row = rows.get(key);
     return {
       key,

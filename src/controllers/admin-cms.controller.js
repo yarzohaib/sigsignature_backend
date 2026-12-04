@@ -15,6 +15,7 @@ const adminCmsController = {
   listBlogTags: handle(() => adminCmsService.listBlogTags()),
   getBlog: handle((req) => adminCmsService.getBlog(req.params.id)),
   createBlog: handle((req) => adminCmsService.createBlog(req.body, req.adminUser, req.ip), 201),
+  importBuiltinBlogs: handle((req) => adminCmsService.importBuiltinBlogs(req.body.posts, req.adminUser, req.ip), 201),
   updateBlog: handle((req) => adminCmsService.updateBlog(req.params.id, req.body, req.adminUser, req.ip)),
   duplicateBlog: handle((req) => adminCmsService.duplicateBlog(req.params.id, req.adminUser, req.ip), 201),
   deleteBlog: handle((req) => adminCmsService.deleteBlog(req.params.id, req.adminUser, req.ip)),

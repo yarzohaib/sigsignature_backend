@@ -188,6 +188,60 @@ const adminCmsService = {
     }
   },
 
+  /**
+   * Import the website's built-in (code) posts so they can be managed here.
+   * Posts whose slug already exists in the CMS are skipped. Every given slug is then marked as
+   * imported, so the website serves only the CMS copy from now on.
+   */
+  async importBuiltinBlogs(posts, adminUser, ip) {
+    await ensureAdminTables();
+    const settingsService = require("./settings.service");
+    const slugs = posts.map((p) => p.slug);
+    const existing = await query(`SELECT "slug" FROM "BlogPost" WHERE "slug" = ANY($1)`, [slugs]);
+    const taken = new Set(existing.rows.map((r) => r.slug));
+    const imported = [];
+    for (const p of posts) {
+      if (taken.has(p.slug)) continue;
+      await query(
+        `INSERT INTO "BlogPost" (
+          "id", "title", "slug", "description", "content", "category", "tags",
+          "featuredImage", "thumbnail", "metaTitle", "metaDescription", "authorName", "authorRole",
+          "status", "scheduledAt", "publishedAt", "createdBy", "updatedBy", "createdAt", "updatedAt"
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'published',NULL,$14,$15,$15,$14,NOW())
+        ON CONFLICT ("slug") DO NOTHING`,
+        [
+          randomUUID(),
+          p.title,
+          p.slug,
+          p.description || "",
+          p.content,
+          p.category || "General",
+          p.tags || [],
+          p.featuredImage || null,
+          p.thumbnail || null,
+          p.metaTitle || null,
+          p.metaDescription || null,
+          p.authorName || "Sig Signature Team",
+          p.authorRole || null,
+          new Date(p.publishedAt),
+          adminUser?.email || null,
+        ]
+      );
+      imported.push(p.slug);
+    }
+    const current = await settingsService.getSetting("blog.importedBuiltinSlugs");
+    const merged = Array.from(new Set([...(current || []), ...slugs]));
+    await settingsService.updateSetting("blog.importedBuiltinSlugs", merged, adminUser?.email);
+    await recordAuditLog({
+      adminUser,
+      action: "blog.import",
+      targetType: "BlogPost",
+      metadata: { imported: imported.length, skipped: posts.length - imported.length },
+      ip,
+    });
+    return { imported: imported.length, skipped: posts.length - imported.length, importedSlugs: merged };
+  },
+
   async updateBlog(id, body, adminUser, ip) {
     await ensureAdminTables();
     const existing = await this.getBlog(id);

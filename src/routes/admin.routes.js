@@ -59,6 +59,7 @@ router.get("/blogs", can("content.manage"), cms.listBlogs);
 router.get("/blogs/tags", can("content.manage"), cms.listBlogTags);
 router.get("/blogs/:id", can("content.manage"), id, cms.getBlog);
 router.post("/blogs", can("content.manage"), validate(v.createBlogSchema), cms.createBlog);
+router.post("/blogs/import", can("content.manage"), validate(v.importBlogsSchema), cms.importBuiltinBlogs);
 router.patch("/blogs/:id", can("content.manage"), id, validate(v.updateBlogSchema), cms.updateBlog);
 router.post("/blogs/:id/duplicate", can("content.manage"), id, cms.duplicateBlog);
 router.delete("/blogs/:id", can("content.manage"), id, cms.deleteBlog);

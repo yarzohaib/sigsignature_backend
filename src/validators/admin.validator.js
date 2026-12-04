@@ -61,6 +61,23 @@ const blogFields = {
 };
 
 const createBlogSchema = z.object(blogFields).strict();
+const importBlogsSchema = z
+  .object({
+    posts: z
+      .array(
+        z
+          .object({
+            ...Object.fromEntries(Object.entries(blogFields).filter(([k]) => !["status", "scheduledAt", "publishedAt"].includes(k))),
+            publishedAt: z
+              .string({ error: "Publish date is required" })
+              .refine((v) => !Number.isNaN(new Date(v).getTime()), { message: "Publish date is not valid" }),
+          })
+          .strict()
+      )
+      .min(1, "Nothing to import")
+      .max(200),
+  })
+  .strict();
 const updateBlogSchema = z
   .object(Object.fromEntries(Object.entries(blogFields).map(([k, v]) => [k, v.optional()])))
   .strict();
@@ -225,6 +242,7 @@ const idParamSchema = z.object({ id: z.string().trim().min(1).max(80) });
 
 module.exports = {
   createBlogSchema,
+  importBlogsSchema,
   updateBlogSchema,
   createTemplateSchema,
   updateTemplateSchema,
