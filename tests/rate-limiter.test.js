@@ -616,6 +616,31 @@ describe("Rate Limiter Suite", () => {
     assert.equal(blockedRes.body.code, "SIGNUP_RATE_LIMITED");
   });
 
+  test("Signup validation preserves explicit newsletter consent and rejects non-booleans", async () => {
+    const body = {
+      firstName: "Jane",
+      lastName: "Doe",
+      email: "newsletter@example.com",
+      password: "ValidPassword123!",
+    };
+
+    const handler = (req, res) => res.status(201).json(req.body);
+    for (const subscribeNewsletter of [true, false, undefined]) {
+      const res = await runPipeline([validate(signupSchema)], {
+        body: { ...body, subscribeNewsletter },
+        handler,
+      });
+      assert.equal(res.status, 201);
+      assert.equal(res.body.subscribeNewsletter, subscribeNewsletter);
+    }
+
+    const invalid = await runPipeline([validate(signupSchema)], {
+      body: { ...body, subscribeNewsletter: "false" },
+      handler,
+    });
+    assert.equal(invalid.status, 400);
+  });
+
   // -------------------------------------------------------------------------
   // 9. Invalid body fallback to IP only
   // -------------------------------------------------------------------------

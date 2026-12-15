@@ -30,7 +30,7 @@ const authController = {
         firstName: firstName.trim(),
         lastName: lastName ? lastName.trim() : null,
         referralCode: referralCode ? referralCode.trim() : null,
-        subscribeNewsletter: Boolean(subscribeNewsletter),
+        subscribeNewsletter: subscribeNewsletter === true,
       });
 
       return res.status(201).json({

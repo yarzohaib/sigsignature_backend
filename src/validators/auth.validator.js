@@ -55,6 +55,7 @@ const signupSchema = z.object({
     .or(z.literal("")),
   email: emailSchema,
   password: passwordSchema,
+  subscribeNewsletter: z.boolean().optional(),
   referralCode: z
     .string()
     .trim()
