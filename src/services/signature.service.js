@@ -6,6 +6,7 @@ const { mirrorProviderAvatar } = require("./upload.service");
 const { isTrustedProviderAvatarUrl } = require("../validators/signature.validator");
 const klaviyoService = require("./klaviyo.service");
 const adminHooks = require("./admin/hooks");
+const { assertProTemplateAccess, checkProTemplateAccess } = require("../utils/premiumTemplates");
 
 /**
  * If the avatar is a Google or GitHub profile photo, copy it into our own storage and
@@ -66,6 +67,7 @@ const signatureService = {
     const isPro = Boolean(
       user && user.proTrialUntil && new Date(user.proTrialUntil).getTime() > Date.now()
     );
+    assertProTemplateAccess(isPro, templateId, data?.templateId);
 
     if (!isPro) {
       const limit = await adminHooks.getSignatureLimit();
@@ -115,6 +117,10 @@ const signatureService = {
     if (!existing) {
       throw new NotFoundError("Signature not found", "SIGNATURE_NOT_FOUND");
     }
+    await checkProTemplateAccess(
+      userId, existing.templateId, existing.data?.templateId,
+      updateData.templateId, updateData.data?.templateId
+    );
 
     const payload = { ...updateData };
     if (updateData.data && typeof updateData.data === "object") {
@@ -250,6 +256,7 @@ const signatureService = {
     if (!original) {
       throw new NotFoundError("Signature not found", "SIGNATURE_NOT_FOUND");
     }
+    assertProTemplateAccess(isPro, original.templateId, original.data?.templateId);
 
     const duplicateName = `${original.name} (Copy)`.slice(0, 100);
 

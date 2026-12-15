@@ -5,6 +5,7 @@ const signatureRepository = require("../repositories/signature.repository");
 const userRepository = require("../repositories/user.repository");
 const mailService = require("./mail.service");
 const adminHooks = require("./admin/hooks");
+const { assertProTemplateAccess, checkProTemplateAccess } = require("../utils/premiumTemplates");
 const {
   NotFoundError,
   ForbiddenError,
@@ -85,6 +86,7 @@ const teamService = {
       )
     );
 
+    assertProTemplateAccess(isPro, signature.templateId, signature.data?.templateId);
     const defaultLimit = await adminHooks.getFreeTeamMemberLimit();
     const memberLimit = isPro ? 0 : defaultLimit;
     const kind = signature.templateId === "design-studio" ? "studio" : "template";
@@ -122,6 +124,7 @@ const teamService = {
       updatePayload.name = patch.name.trim();
     }
     if (patch.data !== undefined) {
+      await checkProTemplateAccess(userId, team.templateId, team.data?.templateId, patch.data?.templateId);
       const existingData = (team.data && typeof team.data === "object") ? team.data : {};
       const incomingData = (patch.data && typeof patch.data === "object") ? patch.data : {};
       const mergedData = { ...incomingData };
