@@ -5,8 +5,9 @@
  * 1. Per-IP Flood Protection: Generous request cap across shared office / VPN networks.
  * 2. Account-Aware Failure Limiting: Tracks credential failures per (IP + email) with
  *    progressive exponential backoff lockout (30s, 1m, 2m, 4m, 8m, max 15m).
- * 3. Distributed Account Brute-Force Protection: Global per-email failure cap across all IPs.
- * 4. Optional Cloudflare Turnstile Verification: Enforces CAPTCHA after repeated failures.
+ * 3. Password Spraying Protection: Per-IP failure cap across all email addresses.
+ * 4. Distributed Account Brute-Force Protection: Global per-email failure cap across all IPs.
+ * 5. Optional Cloudflare Turnstile Verification: Enforces CAPTCHA after repeated failures.
  *
  * STORE INTERFACE SPECIFICATION:
  * All limiters operate over a standard RateLimitStore interface:
@@ -117,19 +118,20 @@ function getClientIp(req) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Account-Aware Login Rate Limiter (3 Layers)
+// 1. Account-Aware Login Rate Limiter
 // ---------------------------------------------------------------------------
 const LOGIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const LOGIN_IP_FLOOD_MAX = 300; // 300 requests in 15 min per IP
-const LOGIN_IP_FAILURES_MAX = parseInt(
-  process.env.LOGIN_IP_FAILURES_MAX || "30",
-  10
-); // 30 failed logins in 15 min per IP across all emails (password-spraying protection)
 const LOGIN_EMAIL_FAILURES_MAX = 50; // 50 failures in 15 min per email across all IPs
 const LOGIN_FAILURES_BEFORE_LOCKOUT = parseInt(
   process.env.LOGIN_RATE_LIMIT_MAX || "20",
   10
 ); // 20 attempts before progressive lockout per (IP + email)
+const configuredIpFailureLimit = Number(process.env.LOGIN_IP_FAILURES_MAX);
+const LOGIN_IP_FAILURES_MAX =
+  Number.isSafeInteger(configuredIpFailureLimit) && configuredIpFailureLimit > 0
+    ? configuredIpFailureLimit
+    : 20;
 
 function formatLoginRateLimitMessage(retryAfterSeconds) {
   if (!retryAfterSeconds || retryAfterSeconds <= 0) {
@@ -159,6 +161,20 @@ function calculateLockoutSeconds(failures, threshold = LOGIN_FAILURES_BEFORE_LOC
   return Math.min(900, Math.floor(seconds));
 }
 
+function sendLoginRateLimit(res, limit, resetAt, now) {
+  const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - now) / 1000));
+  res.setHeader("Retry-After", retryAfterSeconds);
+  res.setHeader("X-RateLimit-Limit", limit);
+  res.setHeader("X-RateLimit-Remaining", 0);
+  res.setHeader("X-RateLimit-Reset", Math.ceil(resetAt / 1000));
+  return res.status(429).json({
+    success: false,
+    message: formatLoginRateLimitMessage(retryAfterSeconds),
+    retryAfterSeconds,
+    code: "LOGIN_RATE_LIMITED",
+  });
+}
+
 async function loginLimiter(req, res, next) {
   const ip = getClientIp(req);
   const email =
@@ -167,27 +183,16 @@ async function loginLimiter(req, res, next) {
       : null;
 
   const store = getStore();
-  const now = Date.now();
-
-  // Layer 3: Per-IP Flood Protection (300 requests in 15 minutes)
+  // Count all login attempts for flood protection.
   const ipKey = `login:ip:${ip}`;
   const ipRecord = await store.increment(ipKey, LOGIN_WINDOW_MS);
-  if (ipRecord.count > LOGIN_IP_FLOOD_MAX) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((ipRecord.resetAt - now) / 1000));
-    res.setHeader("Retry-After", retryAfterSeconds);
-    res.setHeader("X-RateLimit-Limit", LOGIN_IP_FLOOD_MAX);
-    res.setHeader("X-RateLimit-Remaining", 0);
-    res.setHeader("X-RateLimit-Reset", Math.ceil(ipRecord.resetAt / 1000));
-    return res.status(429).json({
-      success: false,
-      message: formatLoginRateLimitMessage(retryAfterSeconds),
-      retryAfterSeconds,
-      code: "LOGIN_RATE_LIMITED",
-    });
-  }
+  const floodLimitReached = ipRecord.count > LOGIN_IP_FLOOD_MAX;
 
   // If the body is invalid or email is missing, fall back to IP-only protection
   if (!email) {
+    if (floodLimitReached) {
+      return sendLoginRateLimit(res, LOGIN_IP_FLOOD_MAX, ipRecord.resetAt, Date.now());
+    }
     const remaining = Math.max(0, LOGIN_IP_FLOOD_MAX - ipRecord.count);
     res.setHeader("X-RateLimit-Limit", LOGIN_IP_FLOOD_MAX);
     res.setHeader("X-RateLimit-Remaining", remaining);
@@ -197,54 +202,33 @@ async function loginLimiter(req, res, next) {
 
   const ipEmailKey = `login:ip_email:${ip}:${email}`;
   const emailKey = `login:email:${email}`;
-  const ipFailKey = `login:ip_fail:${ip}`;
+  const ipFailureKey = `login:ip_fail:${ip}`;
 
-  // Layer 0: Global per-IP failed login cap (blocks password-spraying across accounts)
-  const ipFailRecord = await store.get(ipFailKey);
-  if (ipFailRecord && ipFailRecord.count >= LOGIN_IP_FAILURES_MAX) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((ipFailRecord.resetAt - now) / 1000));
-    res.setHeader("Retry-After", retryAfterSeconds);
-    res.setHeader("X-RateLimit-Limit", LOGIN_IP_FAILURES_MAX);
-    res.setHeader("X-RateLimit-Remaining", 0);
-    res.setHeader("X-RateLimit-Reset", Math.ceil(ipFailRecord.resetAt / 1000));
-    return res.status(429).json({
-      success: false,
-      message: formatLoginRateLimitMessage(retryAfterSeconds),
-      retryAfterSeconds,
-      code: "LOGIN_RATE_LIMITED",
-    });
-  }
+  const [ipFailureRecord, ipEmailRecord, emailRecord] = await Promise.all([
+    store.get(ipFailureKey),
+    store.get(ipEmailKey),
+    store.get(emailKey),
+  ]);
+  const now = Date.now();
 
-  // Layer 1: Check per-(IP + email) progressive lockout
-  const ipEmailRecord = await store.get(ipEmailKey);
-  if (ipEmailRecord?.lockedUntil && ipEmailRecord.lockedUntil > now) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((ipEmailRecord.lockedUntil - now) / 1000));
-    res.setHeader("Retry-After", retryAfterSeconds);
-    res.setHeader("X-RateLimit-Limit", LOGIN_FAILURES_BEFORE_LOCKOUT);
-    res.setHeader("X-RateLimit-Remaining", 0);
-    res.setHeader("X-RateLimit-Reset", Math.ceil(ipEmailRecord.lockedUntil / 1000));
-    return res.status(429).json({
-      success: false,
-      message: formatLoginRateLimitMessage(retryAfterSeconds),
-      retryAfterSeconds,
-      code: "LOGIN_RATE_LIMITED",
-    });
-  }
-
-  // Layer 2: Check per-email failure cap across all IPs (50 failures in 15 minutes)
-  const emailRecord = await store.get(emailKey);
-  if (emailRecord && emailRecord.count >= LOGIN_EMAIL_FAILURES_MAX) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((emailRecord.resetAt - now) / 1000));
-    res.setHeader("Retry-After", retryAfterSeconds);
-    res.setHeader("X-RateLimit-Limit", LOGIN_EMAIL_FAILURES_MAX);
-    res.setHeader("X-RateLimit-Remaining", 0);
-    res.setHeader("X-RateLimit-Reset", Math.ceil(emailRecord.resetAt / 1000));
-    return res.status(429).json({
-      success: false,
-      message: formatLoginRateLimitMessage(retryAfterSeconds),
-      retryAfterSeconds,
-      code: "LOGIN_RATE_LIMITED",
-    });
+  // A retry can proceed after the last applicable limit expires.
+  const blockingLimits = [
+    { limit: LOGIN_IP_FLOOD_MAX, resetAt: floodLimitReached ? ipRecord.resetAt : 0 },
+    {
+      limit: LOGIN_IP_FAILURES_MAX,
+      resetAt: ipFailureRecord?.count >= LOGIN_IP_FAILURES_MAX ? ipFailureRecord.resetAt : 0,
+    },
+    { limit: LOGIN_FAILURES_BEFORE_LOCKOUT, resetAt: ipEmailRecord?.lockedUntil || 0 },
+    {
+      limit: LOGIN_EMAIL_FAILURES_MAX,
+      resetAt: emailRecord?.count >= LOGIN_EMAIL_FAILURES_MAX ? emailRecord.resetAt : 0,
+    },
+  ];
+  const blockingLimit = blockingLimits.reduce((latest, candidate) =>
+    candidate.resetAt > latest.resetAt ? candidate : latest
+  );
+  if (blockingLimit.resetAt > now) {
+    return sendLoginRateLimit(res, blockingLimit.limit, blockingLimit.resetAt, now);
   }
 
   // Optional Cloudflare Turnstile Hook (disabled unless TURNSTILE_SECRET_KEY is set)
@@ -330,6 +314,9 @@ async function loginLimiter(req, res, next) {
         await store.reset(ipEmailKey);
         await store.reset(emailKey);
       } else if (res.statusCode === 401) {
+        // Record failures across all emails without extending the IP's existing window.
+        await store.increment(ipFailureKey, LOGIN_WINDOW_MS);
+
         // Credentials failed
         const existing = await store.get(ipEmailKey);
         const newFailures = (existing?.count || 0) + 1;
@@ -346,9 +333,8 @@ async function loginLimiter(req, res, next) {
           ttlMs
         );
 
-        // Increment per-email failure counter and global per-IP failure counter
+        // Increment per-email failure counter
         await store.increment(emailKey, LOGIN_WINDOW_MS);
-        await store.increment(ipFailKey, LOGIN_WINDOW_MS);
       }
     } catch (err) {
       console.error("[RateLimiter] Error updating store on finish:", err);

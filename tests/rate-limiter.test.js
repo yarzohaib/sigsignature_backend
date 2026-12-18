@@ -31,7 +31,6 @@ function runPipeline(middlewares, { ip = "127.0.0.1", body = {}, headers = {}, h
 
     const resHeaders = {};
     let statusCode = 200;
-    let responseBody = null;
     const finishListeners = [];
 
     const res = {
@@ -48,27 +47,18 @@ function runPipeline(middlewares, { ip = "127.0.0.1", body = {}, headers = {}, h
         return res;
       },
       json(data) {
-        responseBody = data;
-        res.emitFinish();
-        resolve({
-          status: statusCode,
-          headers: resHeaders,
-          body: responseBody,
-        });
+        Promise.all(finishListeners.map((listener) => listener())).then(() => {
+          resolve({
+            status: statusCode,
+            headers: resHeaders,
+            body: data,
+          });
+        }, reject);
         return res;
       },
       on(event, listener) {
         if (event === "finish") {
           finishListeners.push(listener);
-        }
-      },
-      emitFinish() {
-        for (const fn of finishListeners) {
-          try {
-            fn();
-          } catch (e) {
-            console.error("Error in finish listener:", e);
-          }
         }
       },
     };
@@ -172,9 +162,10 @@ describe("Rate Limiter Suite", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 2. 20 wrong passwords for one account triggers progressive lockout (429)
+  // 2. An exhausted IP cannot switch to another account to keep trying
   // -------------------------------------------------------------------------
-  test("2. 20 wrong passwords for one account triggers progressive lockout (429)", async () => {
+  test("2. 20 wrong passwords block the IP across accounts until the reported reset", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
     const ip = "198.51.100.2";
     const email = "lockout-test@example.com";
 
@@ -199,7 +190,7 @@ describe("Rate Limiter Suite", () => {
       );
     }
 
-    // 21st attempt should be blocked by progressive lockout with 429
+    t.mock.timers.tick(10_000);
     const blockedRes = await runPipeline(
       [validate(loginSchema), loginLimiter],
       {
@@ -213,22 +204,49 @@ describe("Rate Limiter Suite", () => {
     );
 
     assert.equal(blockedRes.status, 429);
-    assert.ok(blockedRes.headers["retry-after"]);
+    assert.equal(blockedRes.headers["retry-after"], "890");
+    assert.equal(Number(blockedRes.headers["x-ratelimit-reset"]), Date.now() / 1000 + 890);
     assert.equal(blockedRes.headers["x-ratelimit-limit"], "20");
     assert.equal(blockedRes.headers["x-ratelimit-remaining"], "0");
 
     assert.equal(blockedRes.body.success, false);
     assert.equal(blockedRes.body.code, "LOGIN_RATE_LIMITED");
     assert.match(blockedRes.body.message, /Too many login attempts\. Please try again in .* or reset your password\./);
-    assert.ok(
-      blockedRes.body.retryAfterSeconds > 0 && blockedRes.body.retryAfterSeconds <= 30
+    assert.equal(blockedRes.body.retryAfterSeconds, 890);
+
+    const otherAccount = await runPipeline(
+      [validate(loginSchema), loginLimiter],
+      {
+        ip,
+        body: { email: "fresh-target@example.com", password: "WrongPassword999!" },
+        handler: () => assert.fail("Blocked login reached the credential check"),
+      }
     );
+    assert.equal(otherAccount.status, 429);
+    assert.deepEqual(otherAccount.headers, blockedRes.headers);
+  });
+
+  test("counts rejected credentials across different email addresses at the same IP", async () => {
+    const ip = "198.51.100.21";
+    const attempt = (address, email) => runPipeline([validate(loginSchema), loginLimiter], {
+      ip: address,
+      body: { email, password: "WrongPassword999!" },
+      handler: loginHandler,
+    });
+
+    for (let i = 1; i <= 20; i++) {
+      const res = await attempt(ip, `target${i}@example.com`);
+      assert.equal(res.status, 401);
+    }
+    assert.equal((await attempt(ip, "next-target@example.com")).status, 429);
+    assert.equal((await attempt("198.51.100.22", "next-target@example.com")).status, 401);
   });
 
   // -------------------------------------------------------------------------
-  // 3. A correct login after a lockout window works
+  // 3. A correct login after the IP-wide lockout window works
   // -------------------------------------------------------------------------
-  test("3. A correct login after the lockout window elapses works", async () => {
+  test("3. A correct login after the lockout window elapses works", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
     const ip = "198.51.100.3";
     const email = "window-test@example.com";
 
@@ -261,18 +279,7 @@ describe("Rate Limiter Suite", () => {
     );
     assert.equal(lockedRes.status, 429);
 
-    // Simulate lockout expiration by setting lockedUntil in store to past
-    const ipEmailKey = `login:ip_email:${ip}:${email}`;
-    const record = await testStore.get(ipEmailKey);
-    assert.ok(record);
-    await testStore.set(
-      ipEmailKey,
-      {
-        ...record,
-        lockedUntil: Date.now() - 1000, // 1 second in the past
-      },
-      60 * 1000
-    );
+    t.mock.timers.tick(Number(lockedRes.headers["retry-after"]) * 1000);
 
     // Attempt login with correct password after lockout elapsed
     const successRes = await runPipeline(
@@ -294,7 +301,7 @@ describe("Rate Limiter Suite", () => {
   // -------------------------------------------------------------------------
   // 4. A success resets the counter
   // -------------------------------------------------------------------------
-  test("4. A successful login resets the failure counter", async () => {
+  test("4. A successful login clears the account counter and preserves the IP failure budget", async () => {
     const ip = "198.51.100.4";
     const email = "reset-test@example.com";
 
@@ -333,21 +340,32 @@ describe("Rate Limiter Suite", () => {
     const cleared = await testStore.get(ipEmailKey);
     assert.equal(cleared, null);
 
-    // Now, user should have a fresh set of 19 attempts without being locked out
-    for (let i = 1; i <= 19; i++) {
-      const res = await runPipeline(
-        [validate(loginSchema), loginLimiter],
-        {
-          ip,
-          body: {
-            email,
-            password: "WrongAgain!",
-          },
-          handler: loginHandler,
-        }
-      );
-      assert.equal(res.status, 401, `Attempt ${i} after reset should be 401, not 429`);
-    }
+    const attempt = () => runPipeline([validate(loginSchema), loginLimiter], {
+      ip,
+      body: { email, password: "WrongAgain!" },
+      handler: loginHandler,
+    });
+    assert.equal((await attempt()).status, 401);
+    assert.equal((await attempt()).status, 429);
+  });
+
+  test("reports the active per-account lockout when the IP-wide cap has not been reached", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+    const ip = "198.51.100.41";
+    const email = "account-lockout@example.com";
+    await testStore.set(`login:ip_email:${ip}:${email}`, {
+      count: 20,
+      lockedUntil: Date.now() + 30_000,
+    }, 15 * 60_000);
+
+    const res = await runPipeline([validate(loginSchema), loginLimiter], {
+      ip,
+      body: { email, password: "WrongPassword!" },
+      handler: () => assert.fail("Blocked login reached the credential check"),
+    });
+    assert.equal(res.status, 429);
+    assert.equal(res.headers["retry-after"], "30");
+    assert.equal(Number(res.headers["x-ratelimit-reset"]), Date.now() / 1000 + 30);
   });
 
   // -------------------------------------------------------------------------
