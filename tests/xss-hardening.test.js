@@ -293,6 +293,30 @@ describe("XSS Hardening & Free-Text Validation Suite", () => {
     );
   });
 
+  test("accepts signature images and team photos from either S3 bucket during cutover", (t) => {
+    const legacyBucket = "https://sigsignature-prod-assets-2026.s3.ap-southeast-2.amazonaws.com";
+    const newBucket = "https://sigsignature-pics-prod.s3.ap-southeast-2.amazonaws.com";
+    const originalBase = process.env.S3_PUBLIC_BASE_URL;
+    t.after(() => {
+      if (originalBase === undefined) delete process.env.S3_PUBLIC_BASE_URL;
+      else process.env.S3_PUBLIC_BASE_URL = originalBase;
+    });
+
+    for (const configuredBucket of [legacyBucket, newBucket]) {
+      process.env.S3_PUBLIC_BASE_URL = `${configuredBucket}/`;
+
+      for (const origin of [legacyBucket, newBucket]) {
+        const imageUrl = `${origin}/uploads/member/photo.png`;
+        const signature = getValidSignatureBody({ data: { avatarUrl: imageUrl, companyLogoUrl: imageUrl } });
+        assert.ok(createSignatureSchema.safeParse(signature).success);
+        assert.ok(updateSignatureSchema.safeParse({ data: signature.data }).success);
+        assert.ok(updateMemberSchema.safeParse({ photoUrl: imageUrl }).success);
+      }
+
+      assert.ok(!updateMemberSchema.safeParse({ photoUrl: `${configuredBucket}.example.com/photo.png` }).success);
+    }
+  });
+
   // 6. Color and font validation patterns
   test("7. Strict themeColor hex regex and fontFamily enum enforcement", async () => {
     const postValidator = validate(createSignatureSchema);

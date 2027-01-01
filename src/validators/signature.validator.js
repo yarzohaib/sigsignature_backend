@@ -1,37 +1,35 @@
 const { z } = require("zod");
 const { plainTextString } = require("../utils/plainText");
 
+const S3_IMAGE_BASE_URLS = [
+  "https://sigsignature-prod-assets-2026.s3.ap-southeast-2.amazonaws.com",
+  "https://sigsignature-pics-prod.s3.ap-southeast-2.amazonaws.com",
+];
+
+/** Accept uploaded assets from both S3 buckets and the configured delivery URL. */
+const isValidS3Url = (val) => {
+  if (typeof val !== "string") return false;
+  const trimmed = val.trim();
+  if (!trimmed.startsWith("https://")) return false;
+
+  const configuredBase = process.env.S3_PUBLIC_BASE_URL?.trim().replace(/\/+$/, "");
+  return [configuredBase, ...S3_IMAGE_BASE_URLS].some((base) => base && trimmed.startsWith(`${base}/`));
+};
+
 /**
  * Validates that an image URL is either:
  * 1. A relative path starting with "/" and containing no "//" or ".."
- * 2. An HTTPS URL starting with process.env.S3_PUBLIC_BASE_URL
- * Reject data: URLs and anything else.
+ * 2. An HTTPS URL served by authorized asset storage.
  */
 const isValidImageUrl = (val) => {
   if (typeof val !== "string") return false;
   const trimmed = val.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith("data:")) return false;
 
-  // Relative path starting with "/" and containing no "//" or ".."
   if (trimmed.startsWith("/")) {
-    if (trimmed.includes("//") || trimmed.includes("..")) {
-      return false;
-    }
-    return true;
+    return !trimmed.includes("//") && !trimmed.includes("..");
   }
 
-  // HTTPS URL starting with process.env.S3_PUBLIC_BASE_URL
-  const s3Base = (
-    process.env.S3_PUBLIC_BASE_URL ||
-    "https://sigsignature-prod-assets-2026.s3.ap-southeast-2.amazonaws.com"
-  ).replace(/\/+$/, "");
-
-  if (trimmed.startsWith("https://") && trimmed.startsWith(s3Base)) {
-    return true;
-  }
-
-  return false;
+  return isValidS3Url(trimmed);
 };
 
 /**
@@ -60,25 +58,6 @@ const isTrustedProviderAvatarUrl = (val) => {
 
 /** Avatar: relative path, our S3 bucket, or a trusted sign in provider photo. */
 const isValidAvatarUrl = (val) => isValidImageUrl(val) || isTrustedProviderAvatarUrl(val);
-
-/**
- * Validates that an S3 image URL is strictly an HTTPS URL
- * starting with process.env.S3_PUBLIC_BASE_URL.
- * Relative paths, data: URLs, and other origins are rejected.
- */
-const isValidS3Url = (val) => {
-  if (typeof val !== "string") return false;
-  const trimmed = val.trim();
-  if (!trimmed) return false;
-  if (trimmed.startsWith("data:")) return false;
-
-  const s3Base = (
-    process.env.S3_PUBLIC_BASE_URL ||
-    "https://sigsignature-prod-assets-2026.s3.ap-southeast-2.amazonaws.com"
-  ).replace(/\/+$/, "");
-
-  return trimmed.startsWith("https://") && trimmed.startsWith(s3Base);
-};
 
 /**
  * Validates optional HTTP/HTTPS URL (max 300 chars, empty string or undefined allowed).
