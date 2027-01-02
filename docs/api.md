@@ -34,7 +34,7 @@ All API endpoints strictly follow the unified response envelope format.
 
 ### Request body limits
 
-Express rejects JSON bodies over 100 KB. nginx enforces the outer 1 MB limit. Both return HTTP `413` with an `application/json` body containing `success: false`, `message: "Request payload too large."`, and `code: "PAYLOAD_TOO_LARGE"` when the nginx include is installed.
+Express rejects JSON bodies over 100 KB. nginx enforces the outer 1 MB limit. The exception is `POST /api/v1/contact`, which accepts up to 15 MB so the form can carry one PNG, JPG or PDF attachment (10 MB before base64); install [`deploy/nginx/contact-upload.conf`](../deploy/nginx/contact-upload.conf) for nginx to allow it. Both return HTTP `413` with an `application/json` body containing `success: false`, `message: "Request payload too large."`, and `code: "PAYLOAD_TOO_LARGE"` when the nginx include is installed.
 
 Install [`deploy/nginx/api-json-errors.conf`](../deploy/nginx/api-json-errors.conf) on the nginx host and include it inside the API `server` block. If an API `location` defines its own `error_page` directives, add the same 413 mapping there because location-level directives replace the inherited set. Check the effective configuration with `nginx -t` before reloading.
 
