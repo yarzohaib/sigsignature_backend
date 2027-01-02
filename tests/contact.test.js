@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const app = require("../src/app");
 const mailService = require("../src/services/mail.service");
 
-function mockRequest(app, method, url, body = {}) {
+function mockRequest(app, method, url, body = {}, ip = "127.0.0.1") {
   return new Promise((resolve) => {
     const req = {
       method,
@@ -11,8 +11,8 @@ function mockRequest(app, method, url, body = {}) {
       headers: {
         "content-type": "application/json",
       },
-      ip: "127.0.0.1",
-      socket: { remoteAddress: "127.0.0.1" },
+      ip,
+      socket: { remoteAddress: ip },
       body,
     };
 
@@ -113,5 +113,81 @@ describe("Contact Us API Endpoint Suite", () => {
     assert.match(capturedEmail.html, /jane\.doe@example\.com/);
     assert.match(capturedEmail.html, /Microsoft Outlook \(Desktop\)/);
     assert.match(capturedEmail.text, /jane\.doe@example\.com/);
+  });
+  const validForm = {
+    name: "Jane Doe",
+    email: "jane.doe@example.com",
+    about: "Technical support",
+    message: "Hello Sig Signature team, please see the attached screenshot of my signature rendering issue.",
+  };
+  const PNG_BYTES = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png-body")]);
+  const PDF_BYTES = Buffer.from("%PDF-1.7\nfake pdf body");
+  const JPG_BYTES = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("jpg-body")]);
+
+  for (const [i, [contentType, filename, bytes]] of [
+    ["image/png", "screenshot.png", PNG_BYTES],
+    ["application/pdf", "invoice.pdf", PDF_BYTES],
+    ["image/jpeg", "photo.jpg", JPG_BYTES],
+  ].entries()) {
+    test(`Includes a ${contentType} attachment in the inquiry email`, async () => {
+      const res = await mockRequest(
+        app,
+        "POST",
+        "/api/v1/contact",
+        { ...validForm, attachment: { filename, contentType, content: bytes.toString("base64") } },
+        `10.0.1.${i + 1}`
+      );
+
+      assert.equal(res.status, 200);
+      assert.equal(capturedEmail.attachments.length, 1);
+      const [sent] = capturedEmail.attachments;
+      assert.equal(sent.filename, filename);
+      assert.equal(sent.contentType, contentType);
+      assert.deepEqual(Buffer.from(sent.content, "base64"), bytes);
+      assert.match(capturedEmail.text, new RegExp(`Attachment: ${filename.replace(".", "\\.")}`));
+    });
+  }
+
+  test("Sends no attachments when none is provided", async () => {
+    const res = await mockRequest(app, "POST", "/api/v1/contact", validForm, "10.0.2.1");
+    assert.equal(res.status, 200);
+    assert.equal(capturedEmail.attachments, undefined);
+  });
+
+  test("Rejects an attachment whose bytes do not match its declared type", async () => {
+    const res = await mockRequest(
+      app,
+      "POST",
+      "/api/v1/contact",
+      { ...validForm, attachment: { filename: "fake.png", contentType: "image/png", content: PDF_BYTES.toString("base64") } },
+      "10.0.2.2"
+    );
+    assert.equal(res.status, 400);
+    assert.equal(res.body.success, false);
+    assert.equal(capturedEmail, null);
+  });
+
+  test("Rejects unsupported attachment types", async () => {
+    const res = await mockRequest(
+      app,
+      "POST",
+      "/api/v1/contact",
+      { ...validForm, attachment: { filename: "a.gif", contentType: "image/gif", content: PNG_BYTES.toString("base64") } },
+      "10.0.2.3"
+    );
+    assert.equal(res.status, 400);
+    assert.equal(capturedEmail, null);
+  });
+
+  test("Strips path segments from the attachment file name", async () => {
+    const res = await mockRequest(
+      app,
+      "POST",
+      "/api/v1/contact",
+      { ...validForm, attachment: { filename: "../../etc/shot.png", contentType: "image/png", content: PNG_BYTES.toString("base64") } },
+      "10.0.2.4"
+    );
+    assert.equal(res.status, 200);
+    assert.equal(capturedEmail.attachments[0].filename, "shot.png");
   });
 });

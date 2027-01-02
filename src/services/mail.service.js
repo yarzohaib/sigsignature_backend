@@ -64,7 +64,7 @@ function renderTemplate(templateContent, variables = {}, escapeKeys = null) {
  * @param {string} options.html - HTML body
  * @param {string} options.text - Plain text body
  */
-async function sendEmail({ to, subject, html, text, replyTo }) {
+async function sendEmail({ to, subject, html, text, replyTo, attachments }) {
   if (process.env.MAIL_ENABLED !== "true") {
     console.log(`[Mail Service] Email suppressed. Recipient: ${to}, Subject: "${subject}"`);
     return { success: false, suppressed: true };
@@ -77,6 +77,7 @@ async function sendEmail({ to, subject, html, text, replyTo }) {
     subject,
     html,
     text,
+    ...(attachments && attachments.length ? { attachments } : {}),
   });
 
   if (error) {
@@ -372,7 +373,7 @@ async function sendReferralRewardUnlockedEmail({ to, firstName, inviteeName, pro
 /**
  * Sends a contact inquiry message to the support team
  */
-async function sendContactInquiryEmail({ name, email, about, emailClient, message }) {
+async function sendContactInquiryEmail({ name, email, about, emailClient, message, attachment }) {
   const supportEmail = process.env.SUPPORT_EMAIL || "support@sigsignature.com";
   const cleanAbout = about || "General enquiry";
   const cleanClient = emailClient || "Not specified";
@@ -392,6 +393,7 @@ async function sendContactInquiryEmail({ name, email, about, emailClient, messag
     `From: ${name} <${email}>`,
     `Topic: ${cleanAbout}`,
     `Email Client: ${cleanClient}`,
+    `Attachment: ${attachment ? attachment.filename : "None"}`,
     ``,
     `Message:`,
     message,
@@ -406,6 +408,9 @@ async function sendContactInquiryEmail({ name, email, about, emailClient, messag
     subject: `[Contact Inquiry] ${cleanAbout} - ${name}`,
     html,
     text,
+    attachments: attachment
+      ? [{ filename: attachment.filename, content: attachment.content.toString("base64"), contentType: attachment.contentType }]
+      : undefined,
   });
 }
 

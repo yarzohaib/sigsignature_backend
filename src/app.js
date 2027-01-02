@@ -103,6 +103,9 @@ app.use(
   })
 );
 
+// The Contact Us form may carry one base64 attachment (up to 10 MB, ~13.4 MB encoded).
+// Parsed here first so the global parser below skips it.
+app.use("/api/v1/contact", express.json({ limit: "15mb" }));
 app.use(express.json({ limit: "50kb" }));
 app.use(express.urlencoded({ extended: true, limit: "50kb" }));
 app.use(cookieParser());
